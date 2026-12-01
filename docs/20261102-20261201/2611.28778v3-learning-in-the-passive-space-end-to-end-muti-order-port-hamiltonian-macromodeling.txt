@@ -1,0 +1,1137 @@
+Learning in the Passive Space: End-to-End Muti-Order
+Port-Hamiltonian Macromodeling
+Benchao Zhu, Keren Zhu∗
+College of Integrated Circuits and Micro-Nano Electronics
+Fudan University, Shanghai, China
+zhubc25@m.fudan.edu.cn, krzhu@fudan.edu.cn
+Abstract—Accurate transient signal- and power-integrity simulation
+requires compact state-space macromodels that remain strictly passive
+across all frequencies. Conventional electromagnetic (EM) macromod-
+eling requires minutes to hours of full-wave simulation, whereas both
+rational fitters and learned frequency-response surrogates rely on post-
+hoc fitting or passivity perturbation that degrades accuracy without
+guaranteeing full-spectrum passivity. We present a graph-to-state-space
+learning framework that optimizes directly within the passive space to
+map physical layouts to multi-order port-Hamiltonian (pH) macromodels.
+The network combines a heterogeneous layout-graph encoder with a com-
+plete, prefix-nested pH parameterization that assembles unconstrained
+outputs into a Lyapunov-stable, continuous-frequency passive realization,
+and slicing its leading k states directly yields valid order-k macromodels
+in one forward pass without post-hoc model order reduction. Using
+a geometric-mean multi-order loss and a progressive order-growth
+curriculum, we train all orders directly on observable S-parameters
+without reference state-space realizations. Experiments on 27k unseen
+test structures from a 270k-structure advanced-packaging dataset show
+that our method reduces mean S-parameter error by 42% on average
+(up to 65%) compared with MFT-NNLS, MATLAB RF Toolbox, and
+Ansys Genequiv fitted to ground-truth EM responses, with zero passivity
+violations among all 459,000 exported realizations. Each layout is mapped
+to macromodels in 36–85 ms (11,000–39,000× faster than EM-based
+flows), and re-evaluation on denoised multi-solve EM references confirms
+reduced sensitivity to single-solve numerical jitter that per-structure
+fitters partially absorb.
+I. INTRODUCTION
+Compact state-space macromodels are widely used to approx-
+imate the port behavior of interconnects and power-delivery net-
+works (PDNs) in transient signal- and power-integrity (SI/PI) sim-
+ulations [6]. Reliable time-domain analysis requires these models to
+achieve high accuracy with few states [7] while remaining strictly
+passive, as even minor violations can trigger simulation divergence
+under passive terminations [8].
+Conventional macromodeling follows the three-stage pipeline in
+Fig. 1 (top). First, a full-wave electromagnetic (EM) solver such as
+HFSS [9] computes scattering parameters (S-parameters) at discrete
+frequencies. Next, a rational model of a prescribed order is fitted
+to these frequency samples (e.g., via vector fitting [10]). Finally,
+passivity enforcement perturbs the fitted model until passivity criteria
+are satisfied within a given tolerance [11], [12].
+However, two bottlenecks limit the efficiency and reliability of this
+pipeline. First, computing a full-wave EM solution for each structure
+takes minutes to hours and must be repeated after every layout
+modification. Second, passivity is not intrinsic to the fitted model,
+but imposed via post-hoc perturbation, which degrades accuracy and
+may fail to converge. As shown in Fig. 1 (right), models can remain
+non-passive after passivity enforcement, leading to unstable transient
+simulations even with undriven ports left open.
+Prior efforts typically mitigate one of these bottlenecks while
+leaving the other unresolved. Non-learning passive modeling tech-
+niques ensure passivity across frequencies, yet remain constrained by
+EM simulation cost or parameter dimensionality. While model order
+reduction preserves passivity when an RLC netlist is already avail-
+able, passive fitting and refinement methods for sampled responses,
+such as convex fitting with fixed poles [13], port-Hamiltonian (pH)
+fitting [14], and spectral-factor refinement [15], still require a full-
+wave EM simulation for every new layout. Parameterized macromod-
+els [16], [17] and parametric pH reduction [18] construct passive
+models over a design space, but rely on fixed basis functions or
+interpolation schemes that scale to only a few parameters.
+On the other hand, learning-based approaches bypass EM simula-
+tions on unseen layouts, but fail to guarantee continuous-frequency
+passivity. Learned surrogates predict S- or Z-parameters directly
+from layouts [1]–[4]; however, their discrete frequency outputs still
+require rational fitting and passivity enforcement, even when output
+layers bound singular values [19]. Neuro-transfer-function (neuro-TF)
+models further eliminate post-fitting by predicting rational transfer
+functions from design variables [5], yet even with stable poles and
+per-sample singular-value scaling [20], passivity holds at most at the
+sampled frequencies rather than across the continuous spectrum.
+Resolving these bottlenecks requires constraining learning itself to
+the passive space. Toward this goal, we propose an end-to-end macro-
+modeling framework (Fig. 1, bottom) that represents each layout as
+a graph and employs a graph neural network (GNN) with multilayer
+perceptrons (MLPs) to directly assemble a pH realization [21] without
+test-time EM simulation, rational fitting, or post-hoc enforcement.
+Moreover, to serve structures of varying order requirements without
+separate per-order models or post-hoc reduction, each forward pass
+outputs nested realizations across multiple state counts. To the best
+of our knowledge, this is the first method to learn nested, continuous-
+frequency passive macromodels directly from layouts varying in
+technology, routing topology, return paths, and tens of geometric and
+material parameters. Our main contributions are as follows:
+• Complete passive parameterization. We map unconstrained
+network outputs differentiably onto the full set of admissible
+pH realizations, enabling optimization directly within the passive
+space without loss penalties or post-hoc perturbations.
+• Nested multi-order realization. We fix the energy matrix to the
+identity and jointly factor the dissipation matrix so every leading
+k-state slice remains passive and invariant to appended states,
+yielding macromodels across orders k ∈{kmin, . . . , kmax} in
+one forward pass.
+• S-parameter order-growth curriculum. We train directly on
+S-parameters without reference state-space fitting, pairing pro-
+gressive state growth with a geometric-mean multi-order loss
+that prevents low-order residuals from dominating high-order
+refinement.
+We evaluate the proposed framework on a dataset of 270k EM-
+simulated advanced-packaging structures spanning signal lanes, ver-
+tical transitions, and power-delivery meshes. Experimental results
+arXiv:2611.28778v3  [cs.AR]  27 Nov 2026
+
+
+Conventional flow
+This work: end-to-end, passive by construction
+chiplet
+die stack
+interposer
+substrate
+layout
+f
+|S21|
+fit
+samples
+f
+1
+σmax
+raw fit
+enforced
+1 full-wave EM sweep
+2 rational fitting
+3 passivity enforcement
+S(fℓ)
+minutes–hours
+non-passive
+error increases
+S-parameter surrogates
+neuro-TF models
+f
+1
+σmax
+layout graph G
+GNN + pH head
+passive models, kmin–kmax
+SPICE transient
+t
+190 ns
+peak |v|
+1 V
+104
+enforced fit:
+2.5×104 V
+ours: bounded
+some still non-passive; some even diverge
+Fig. 1. Comparison of conventional macromodeling pipelines and the proposed end-to-end macromodeling framework. Top: Conventional modeling performs
+(1) a full-wave EM sweep, (2) rational fitting, and (3) perturbation-based passivity enforcement bounding the maximum singular value σmax. Dashed paths
+denote prior learning surrogates that bypass the sweep [1]–[4] or both the sweep and fitting [5] yet still require passivity enforcement. Bottom: Trained
+on EM-simulated structures, our network maps an unseen layout graph directly to nested passive, stable realizations of kmin to kmax states in one pass.
+Right: Transient ngspice step response (1 V step via 50 Ωinto port 1, ports 2–8 open), where an enforced 32-state fit remains non-passive and diverges to
+2.5 × 104 V within 190 ns while our model remains bounded.
+demonstrate that our networks generate passive macromodels from
+unseen layouts in 36–85 ms (11,000–39,000× faster than EM-based
+flows), achieve zero passivity violations across all 459,000 exported
+test realizations, and reduce mean S-parameter error by 42% on
+average (up to 65%) over MFT-NNLS, MATLAB RF Toolbox, and
+Ansys Genequiv fitted to ground-truth EM responses. Evaluation
+against denoised multi-solve EM references further indicates that
+cross-layout learning mitigates sensitivity to single-solve numerical
+fluctuations that per-structure fitters partially absorb.
+II. PRELIMINARIES
+In this section, we review state-space macromodels, introduce port-
+Hamiltonian systems, and formally state the problem.
+A. State-Space Macromodels
+Consider a linear time-invariant (LTI) m-port structure represented
+in impedance form by an n-state realization:
+˙x = Ax+Bu,
+y = Cx+Du,
+Z(s) = C(sI−A)−1B+D, (1)
+where x ∈Rn is the state vector, the input u ∈Rm and the output
+y ∈Rm collect the port currents and voltages, respectively, and uTy
+represents the power entering the ports. For a reference impedance
+Z0 > 0, the scattering matrix is given by the Cayley transform:
+S(s) =
+ Z(s) −Z0I
+ Z(s) + Z0I
+−1.
+(2)
+For zero input (u = 0), the realization (1) is Lyapunov stable
+if every state trajectory remains bounded for all t ≥0 (i.e., all
+eigenvalues of A have nonpositive real parts, with any imaginary-
+axis eigenvalues being semisimple), and asymptotically (Hurwitz)
+stable if all eigenvalues of A lie strictly in the open left half-plane.
+From zero initial state (x(0) = 0), the system is passive if the
+net absorbed energy satisfies
+R t
+0 u(τ)Ty(τ) dτ ≥0 for all inputs
+u and all t ≥0. For real realizations, passivity is equivalent in
+the frequency domain to Z(s) being positive real, or S(s) being
+bounded real, i.e., analytic in Re(s) > 0 with ∥S(s)∥2 ≤1 (implying
+σmax(S(jω)) = ∥S(jω)∥2 ≤1 for all ω ∈R). Passivity of a
+minimal realization implies Lyapunov stability, and further implies
+Hurwitz stability whenever Z(s) has no purely imaginary (lossless)
+poles. The model order is defined as the state dimension n, which
+for a minimal realization equals the McMillan degree of Z(s) [22].
+B. Port-Hamiltonian Systems
+A linear port-Hamiltonian (pH) system [21] is an n-state realization
+of the form
+˙x = (J −R)Qx+(G−P)u,
+y = (G+P)TQx+(D0+N)u, (3)
+whose parameter matrices satisfy
+J = −JT,
+N = −N T,
+Q = QT ≻0,
+W =
+
+D0
+P T
+P
+R
+
+⪰0.
+(4)
+Here, Q ∈Rn×n is the energy matrix, J ∈Rn×n is the in-
+terconnection matrix, and W ∈R(m+n)×(m+n) is the dissipation
+matrix comprising the symmetric port feedthrough D0 ∈Rm×m,
+state dissipation R ∈Rn×n, and port–state coupling P ∈Rn×m.
+The skew-symmetric matrix N
+∈Rm×m accounts for lossless
+feedthrough, while G ∈Rn×m is unconstrained. With the quadratic
+Hamiltonian H(x) = 1
+2xTQx, the skew-symmetry of J and N yields
+the power-balance relation
+uTy −˙H(x) =
+ u
+Qx
+T
+W
+ u
+Qx
+
+≥0.
+(5)
+Integrating from x(0) = 0 gives
+R t
+0 u(τ)Ty(τ) dτ ≥H(x(t)) ≥0,
+ensuring passivity. Moreover, since Q ≻0 and R ⪰0, setting u = 0
+yields
+˙H(x) = −xTQRQx ≤0. Consequently, every realization
+satisfying (3)–(4), whether minimal or not, is passive and Lyapunov
+stable, and is Hurwitz stable whenever no eigenvector of JQ lies in
+ker(RQ) (in particular, whenever R ≻0).
+Conversely, every passive system with a minimal realization
+(A, B, C, D) admits an equivalent pH realization of the same order
+n [23]. Specifically, one can retain the original state coordinates by
+selecting Q ≻0 as a solution to the Kalman–Yakubovich–Popov
+(KYP) inequality [23]. Thus, parameterizing a macromodel via (3)–
+(4) guarantees passivity and stability by construction while preserving
+completeness over all minimal passive realizations.
+C. Problem Statement
+Each physical structure in a design family is represented as a layout
+graph G encoding structural and physical attributes such as layout
+geometry, routing topology, return paths, and material and stack-up
+parameters. We formulate the multi-order macromodeling problem as
+follows.
+
+
+1 encode
+2 assemble the pH model
+3 S-parameter loss
+layout graph G
+GATv2
++ pooling
+z
+MLP
+MLP
+MLP
+MLP
+MLP
+MLP
+Λ
+G
+LD
+0
+U
+T
+L
+D0 P T
+P
+R
+W = LLT
+J = Λ −ΛT
+J −R
+G −P
+(G+P)T
+D0+N
+(A, B, C, D)
+Γ
+N = Γ −ΓT
+exported model
+training only
+Z(jωℓ) →
+ˆS
+Cayley transform
+f
+ˆSab(fℓ)
+Sab(fℓ), HFSS
+loss: error at the samples
+Fig. 2.
+Overview of the proposed multi-order passive macromodeling framework. (1) A GATv2 encoder maps the layout graph G to a latent vector z.
+(2) Parallel MLPs predict unconstrained blocks (Λ, LD, U, T, G, Γ), which deterministically assemble a kmax-state pH realization (A, B, C, D) with Q = I
+(gray: order-shared port blocks; blue: state-indexed blocks). (3) During training, evaluating Z(jωℓ) (ωℓ= 2πfℓ) and applying the Cayley transform yields
+ˆS for direct S-parameter supervision against HFSS samples.
+Problem 1 (Multi-Order Passive Macromodeling). Given a family of
+m-port structures, an order range {kmin, . . . , kmax}, and a training
+set of layout graphs paired with ground-truth frequency samples
+{S(fℓ)}
+Nf
+ℓ=1, learn a mapping that assigns to any layout graph G
+in the family a set of macromodels {Mk(G)}kmax
+k=kmin of orders
+kmin through kmax such that: (i) every Mk(G) is passive across
+all frequencies and Lyapunov stable; and (ii) its scattering response
+accurately approximates the true S-parameters of the structure.
+III. PROPOSED FRAMEWORK
+Fig. 2 illustrates the proposed framework. A GNN encoder maps
+the layout graph G to an embedding z (Section III-D), from which
+parallel MLPs predict unconstrained raw blocks. Building upon a
+complete single-order pH parameterization (Section III-A), our nested
+formulation deterministically assembles a kmax-state pH realization
+whose leading k states directly form passive macromodels for all
+k ∈{kmin, . . . , kmax} in one forward pass (Section III-B). During
+training, the assembled models are evaluated at sampled frequencies
+and supervised directly on ground-truth S-parameters via an order-
+growth curriculum (Section III-C).
+A. Complete Single-Order pH Parameterization
+Neural networks naturally produce unconstrained real-valued out-
+puts, whereas a valid n-state pH realization (3) must satisfy the
+symmetry and definiteness conditions in (4). To bridge this gap
+for a fixed order n without sacrificing representational capacity, we
+construct a differentiable mapping from unconstrained raw blocks
+onto the complete set of admissible pH matrices.
+The condition (4) imposes individual constraints on J, N, and Q,
+alongside a coupled positive semidefinite condition on W (whose
+diagonal blocks D0 and R are themselves positive semidefinite).
+Leveraging standard skew-symmetric decompositions and triangular
+factorizations, we predict strictly lower-triangular blocks Λ ∈Rn×n
+and Γ
+∈
+Rm×m, lower-triangular blocks LD
+∈
+Rm×m and
+LR ∈Rn×n, and a lower-triangular block LQ ∈Rn×n with softplus-
+activated positive diagonal entries, forming
+J = Λ −ΛT,
+N = Γ −ΓT,
+Q = LQLT
+Q,
+D0 = LDLT
+D,
+R = LRLT
+R.
+(6)
+By skew-symmetric and Cholesky-type factorizations, (6) spans all
+admissible (J, N, Q, D0, R).
+To complete the dissipation matrix W, the off-diagonal port–state
+coupling P cannot be omitted. While setting P = 0 trivially ensures
+W = diag(D0, R) ⪰0, it forces Z(s) −D to be positive real with
+1
+2(Z(jω)+Z(jω)H) ⪰D0 at all frequencies. This excludes common
+passive structures whose resistance increases with frequency, such as
+an RL one-port Z(s) = R1 + R2τs/(1 + τs) (R1, R2, τ > 0).
+To retain all valid couplings, we use the contraction characteriza-
+tion of positive semidefinite block matrices [24]: given D0 = LDLT
+D
+and R = LRLT
+R, W = diag(LD, LR)
+
+I KT
+K
+I
+
+diag(LD, LR)T ⪰0
+if and only if P = LRKLT
+D for some contraction ∥K∥2 ≤1. Thus,
+we predict an unconstrained ˜K ∈Rn×m and normalize it as
+P = LRKLT
+D,
+K = ˜K/ max
+ 1, ∥˜K∥2
+
+,
+(7)
+which leaves contractions unchanged while guaranteeing W ⪰0 for
+arbitrary network weights.
+Together with an unconstrained G ∈Rn×m, (3) yields the n-state
+realization
+A = (J −R)Q,
+B = G −P,
+C = (G + P)TQ,
+D = D0 + N.
+(8)
+Proposition 1 (Passivity and Completeness). (a) For any uncon-
+strained raw blocks, (6)–(8) satisfies the pH conditions (3)–(4),
+guaranteeing passivity across all frequencies and Lyapunov stabil-
+ity. (b) Conversely, every n-state pH realization (3)–(4) admits a
+parameterization of the form (6)–(8).
+Proof: (a) By (6), J and N are skew-symmetric, and Q ≻0
+since LQ has positive diagonal entries. Because ∥K∥2 ≤1 in (7),
+the block factorization of W ensures W ⪰0. Thus (8) satisfies (3)–
+(4), which implies passivity and Lyapunov stability (Section II-B).
+(b) Given any pH realization (3)–(4), take G unchanged, Λ and Γ
+as the strictly lower-triangular parts of J and N, LQ the Cholesky
+factor of Q (inverting softplus on its diagonal), and LD, LR lower-
+triangular factors of D0, R. Since W ⪰0, there exists a contraction
+K satisfying P = LRKLT
+D [24]. Therefore, (6)–(8) recovers (3).
+Since Proposition 1 holds for arbitrary MLP outputs, the network
+learns directly in the complete passive space without loss penalties
+or post-hoc passivity enforcement.
+B. Nested Multi-Order pH Parameterization
+While Section III-A guarantees passivity for a fixed order n, Prob-
+lem 1 requires macromodels across orders k ∈{kmin, . . . , kmax}.
+Rather than training separate networks per order, we seek a single
+kmax-state realization (A, B, C, D) from which each k-state model
+can be extracted by slicing its first k states, yielding the leading
+
+
+0
+L
+LD
+U
+T
+Λ
+G
+k
+Ak
+Bk
+Ck
+D
+(A, B, C, D)
+rows 1, . . . , k; LD shared
+export = slicing, no refit
+(a) Nested pH parameterization
+L
+k0 = kmin
+k1
+k2 = kmax
+grow
+grow
+new
+rows
+new
+rows
+train {k0}
+train {k0, k1, κ}
+train {k0, k1, k2, κ}
+(b) Growth curriculum
+Fig. 3. Multi-order state slicing and progressive training. (a) Nested pH parameterization: slicing the first k rows of state-indexed blocks (Λ, U, T, G) while
+retaining the shared port blocks (LD, Γ) yields a valid k-state passive realization (Ak, Bk, Ck, D). (b) Order-growth curriculum (illustrated for ¯g = 2):
+across stages g = 0, . . . , ¯g (k0 = kmin < · · · < k¯g = kmax), newly initialized state rows are progressively appended without altering lower-order models,
+jointly optimizing anchor orders and a randomly sampled intermediate order κ.
+sub-realization (Ak, Bk, Ck, D) with Ak ∈Rk×k, Bk ∈Rk×m,
+and Ck ∈Rm×k. Specifically, we require two properties: (i) prefix
+passivity, ensuring every (Ak, Bk, Ck, D) is passive and stable in
+one forward pass; and (ii) prefix invariance, keeping (Ak, Bk, Ck, D)
+unchanged when states beyond k are appended, enabling progressive
+state growth during training (Section III-C).
+However, the single-order parameterization (6)–(8) at n = kmax
+satisfies neither property. First, for general Q̸ = I, leading principal
+submatrices of A = (J −R)Q are not guaranteed to remain stable
+(e.g., for J =
+ 0
+1
+−1 0
+
+, R = 0.1I, and Q =
+ 1
+0.9
+0.9
+1
+
+, A is Hurwitz
+with eigenvalues −0.1 ± 0.43j yet A11 = +0.8 > 0), violating
+prefix passivity. Second, the normalization in (7) takes the spectral
+norm ∥˜K∥2 over all kmax rows. Whenever ∥˜K∥2 > 1, appending
+states rescales the first k rows of P and breaks prefix invariance.
+To resolve both issues, we fix the energy matrix to Q = I and
+replace separate D0, R factors and spectral normalization with a
+single lower-triangular factorization of the joint dissipation matrix W,
+ordering the m-port block before the kmax-state block. Specifically,
+the MLPs predict strictly lower-triangular Λ ∈Rkmax×kmax and
+Γ ∈Rm×m, lower-triangular LD ∈Rm×m and T ∈Rkmax×kmax,
+and unconstrained U, G ∈Rkmax×m. With J = Λ −ΛT and
+N = Γ −ΓT, we assemble
+W =
+
+D0
+P T
+P
+R
+
+= LLT,
+L =
+LD
+0
+U
+T
+
+,
+(9)
+A = J −R,
+B = G−P,
+C = (G+P)T,
+D = D0+N, (10)
+which expands to D0 = LDLT
+D, P = ULT
+D, and R = UU T + TT T.
+This construction enforces W ⪰0 for arbitrary raw blocks without
+spectral normalization, while preserving the full set of representable
+passive transfer matrices, as established in Proposition 2(b).
+Because L is lower triangular with the port block ordered first, the
+leading blocks of W are determined by the leading rows of L alone.
+Specifically, the first m+k rows of L vanish beyond column m+k,
+yielding
+(LLT)[1:m+k, 1:m+k] = LkLT
+k,
+Lk =
+LD
+0
+Uk
+Tk
+
+,
+where Uk ∈Rk×m denotes the first k rows of U and Tk ∈Rk×k
+the leading principal submatrix of T (with Gk
+∈Rk×m and
+Λk ∈Rk×k defined analogously). Since Λ and T are lower triangular,
+(Ak, Bk, Ck, D) depends solely on the first k rows of Λ, U, T, and
+G, while sharing the feedthrough D across all orders (Fig. 3(a)).
+Proposition 2 (Prefix Nesting and Completeness). (a) For any
+unconstrained raw blocks and every k ∈{1, . . . , kmax}, the leading
+sub-realization (Ak, Bk, Ck, D) of (9)–(10) is passive across all
+frequencies and Lyapunov stable (prefix passivity), and depends
+only on (Λk, Uk, Tk, Gk, LD, Γ), remaining invariant to rows k +
+1, . . . , kmax (prefix invariance). (b) For every k ∈{1, . . . , kmax},
+any k-state pH realization (3)–(4) has the same transfer matrix Z(s)
+as some k-state sub-realization (Ak, Bk, Ck, D) of the form (9)–(10).
+Proof: (a) From (9)–(10) and the block-triangular structure
+above, (Ak, Bk, Ck, D) satisfies Ak = Jk −Rk, Bk = Gk −Pk,
+Ck = (Gk + Pk)T, and D = D0 + N, with skew-symmetric
+Jk = Λk −ΛT
+k and
+ D0 P T
+k
+Pk Rk
+
+= LkLT
+k ⪰0. Thus, (Ak, Bk, Ck, D)
+satisfies (3)–(4) with Q
+=
+Ik and does not depend on rows
+k + 1, . . . , kmax. (b) Given any k-state pH realization (3)–(4)
+with Q = LQLT
+Q ≻0, applying the state similarity transfor-
+mation M
+= LT
+Q preserves Z(s) and yields ( ˜A, ˜B, ˜C, D) =
+(LT
+QAL−T
+Q , LT
+QB, CL−T
+Q , D). Using QL−T
+Q
+= LQ, this simplifies
+to
+˜A =
+˜J −˜R,
+˜B =
+˜G −˜P, and ˜C = ( ˜G + ˜P)T, where
+˜J = LT
+QJLQ = −˜JT, ˜G = LT
+QG, ˜P = LT
+QP, and ˜R = LT
+QRLQ.
+Moreover, ˜
+W =
+ D0 ˜
+P T
+˜
+P
+˜
+R
+
+= diag(Im, LT
+Q)W diag(Im, LQ) ⪰0,
+which therefore admits a lower-triangular factorization ˜
+W = LkLT
+k
+with Lk =
+ LD
+0
+Uk Tk
+
+. Taking Λk, Γ as the strictly lower-triangular
+parts of ˜J, N and setting Gk = ˜G (with arbitrary entries in rows
+> k) recovers ( ˜A, ˜B, ˜C, D), and hence Z(s), via (9)–(10).
+By Proposition 2, passive macromodels of all orders k
+∈
+{kmin, . . . , kmax} can be exported from a single forward pass via
+direct matrix slicing, without post-hoc model order reduction [7].
+C. Order-Growth Curriculum on S-Parameters
+While (9)–(10) guarantees passivity and prefix nesting struc-
+turally, training must ensure that every sliced sub-realization
+(Ak, Bk, Ck, D) (kmin
+≤k
+≤kmax) accurately captures the
+physical port behavior. Because state-space realizations are non-
+unique up to similarity transformations, supervising (A, B, C, D)
+directly would require pre-fitting and canonicalizing reference real-
+izations. Instead, we supervise the network directly on observable
+S-parameters, requiring no rational fitting of any training structure.
+Specifically, for a training structure i and order k, we evaluate the
+impedance Zk(j2πfℓ) = Ck(j2πfℓIk −Ak)−1Bk + D at the
+sampled frequencies {fℓ}
+Nf
+ℓ=1 and apply the Cayley transform (2)
+to obtain the predicted scattering matrix ˆSk(fℓ) (omitting structure
+index i on matrices for brevity). Measuring every order directly
+against the ground-truth EM response S(fℓ), we define the per-
+structure error as
+ei,k =
+
+1
+Nf m2
+Nf
+X
+ℓ=1
+m
+X
+a,b=1
+wℓρβ
+ [ ˆSk(fℓ) −S(fℓ)]ab
+1/2
+,
+(11)
+
+
+where a, b index the ports, ρβ(z) = hβ(Re z)+hβ(Im z) applies the
+Huber function hβ (β = 0.01), and wℓ∝1+(fℓ/fmax)2 (normalized
+to unit mean, with fmax = maxℓfℓ) mildly upweights the upper band
+to mitigate the high-frequency attenuation of state-space gradients.
+Jointly optimizing multiple orders requires aggregating their mini-
+batch mean errors ¯ek over an active order set K ⊆{kmin, . . . , kmax},
+yet achievable approximation errors vary substantially with state
+count. Because an arithmetic average allows larger low-order resid-
+uals to dominate the gradient and hinder high-order refinement, we
+instead adopt a weighted geometric mean:
+L = exp
+ X
+k∈K
+ηk log ¯ek
+
+,
+X
+k∈K
+ηk = 1,
+(12)
+with weights ηk
+>
+0. Because its gradient satisfies ∇L
+=
+L P
+k∈K ηk(∇¯ek/¯ek), the update direction weights the relative sen-
+sitivity ∇¯ek/¯ek of each order by ηk, preventing coarse low-order
+errors from overshadowing high-order accuracy.
+Exploiting the prefix invariance of Proposition 2(a), we opti-
+mize (12) through a ¯g-stage order-growth curriculum over state counts
+k0 = kmin < k1 < · · · < k¯g = kmax (Fig. 3(b)), allowing
+higher-order realizations to build upon converged lower-order models.
+Specifically, stage g = 0, 1, . . . , ¯g trains the network with kg states.
+Stage 0 trains the kmin-state model alone, and each subsequent stage
+g ≥1 appends kg −kg−1 state rows to Λ, U, T, and G (initialized
+zero in Λ, near-zero in U, G, and diagonal in T). To avoid evaluating
+all kg −kmin + 1 orders per step, stage g ≥1 sets K = Ag ∪{κ},
+pairing fixed anchor orders Ag = {k0, . . . , kg} with an order κ
+sampled uniformly from {kmin + 1, . . . , kg −1} at each step.
+D. Layout Graph and Encoder
+To predict the raw blocks (Λ, Γ, LD, U, T, G) across structures
+that vary in technology, routing topology, and primitive count, we
+represent each structure as a heterogeneous layout graph G paired
+with global stack-up parameters. Nodes in G represent ports and
+layout primitives (trace segments, vias, pads, reference patches,
+power/ground tiles, and decoupling elements), each carrying 15
+numerical features (e.g., position, dimensions, and via/pad diameters)
+and 7 categorical features (e.g., primitive type, role, layer, and net
+group). Edges encode series connections, layer transitions, same-layer
+coupling, cross-layer proximity, and port or reference attachments,
+each with an edge type and 8 numerical features (e.g., spatial offsets,
+distance, overlap length, minimum gap, and reference flags). At the
+structure level, 70 numerical parameters (e.g., layout dimensions,
+layer thicknesses, εr, and tan δ) and 12 categorical identifiers (e.g.,
+stack-up and material corner) specify the cross-section and materials.
+These global features are embedded and concatenated to each node
+input, edge input, and the pooled graph vector.
+As shown in Fig. 2, a GNN encoder maps G to a graph embedding
+z
+∈
+R512, and six parallel MLPs map z to the raw blocks.
+Specifically, the encoder stacks three GATv2 layers [25] (with 2,
+2, and 1 attention heads of 256 channels), ELU activations, and layer
+normalization after the first two layers. Node features are aggregated
+via mean and max pooling and passed through a two-layer MLP
+with tanh activation, yielding a bounded embedding z ∈R512 that
+prevents ill-conditioned initial matrix blocks. From z, six two-layer
+MLPs with 1024 hidden units and SiLU activations output the free
+entries of Λ, Γ, LD, U, T, and G in (9)–(10).
+IV. EXPERIMENTS
+A. Experimental Setup
+a) Dataset:
+Our dataset comprises 270k 8-port blocks for
+modular package modeling across three physical families, each split
+80/10/10 into training, validation, and test sets. (1) Die-to-die signal
+lanes (120k structures, 85–142 graph nodes) comprise four sub-
+families: silicon interposer, silicon bridge, and two redistribution-
+layer variants, RDL-A and RDL-B (where lanes cross a bridged
+reference-plane slot). (2) Vertical transitions (90k structures, 84–111
+graph nodes) include through-silicon vias (TSVs), micro-bumps, and
+hybrid bonds. (3) Power delivery (60k structures, 65 graph nodes)
+consists of power-mesh tiles on silicon and RDL interposers.
+The ground-truth S-parameters are generated using Ansys HFSS
+3D Layout 2024 R1 [9] across Nf = 200 frequencies: 0.25–50 GHz
+(Z0 = 50 Ω) for signal lanes and vertical transitions, and 0.1–20 GHz
+(Z0 = 1 Ω) for power delivery.
+b) Implementation and Training: We train one unified network
+per family across all its sub-families using the nested parameteri-
+zation (9)–(10). Each network is trained over ¯g = 2 growth stages
+with uniform order weights ηk, setting anchor orders (k0, k1, k2)
+to (16, 24, 32) for signal lanes and power delivery, and (8, 16, 24)
+for vertical transitions. To guarantee strict Hurwitz stability alongside
+passivity, we shift R ←R+εI with ε = 10−3. Specifically, we train
+the base k0-state model for 400–600 epochs in stage 0 and grow the
+state space over two 200–400-epoch stages. Models are optimized on
+NVIDIA RTX 6000 Ada GPUs using SOAP [26] with weight decay
+0.03 and EMA decay 0.9995, setting initial learning rates to 10−3
+in stage 0 and 1.5×10−4 during growth (5× higher for the Λ MLP)
+and halving on validation plateaus to 10−5.
+c) Baselines and Metrics:
+We compare with three widely
+adopted macromodeling tools: MFT-NNLS [27], MATLAB RF Tool-
+box [28], and Ansys Genequiv [29], all fitted to ground-truth EM
+responses whereas our networks predict directly from unseen layouts.
+Since p common poles across m = 8 ports yield mp states (only
+k/m poles in a direct k-state fit), for each target order k we sweep
+p = ⌈k/m⌉, ⌈k/m⌉+ 1, . . . , apply built-in passivity enforcement
+and bounded-real balanced truncation [30] to k states (or standard
+balanced truncation [31] when residual non-passivity precludes it),
+stop when mean test error improves by under 1%, and report the
+best p. Prior S-parameter surrogates [1]–[4] and neuro-TF models [5],
+[20] are omitted: fitting exact EM responses already provides an
+accuracy upper bound on surrogate-plus-fitting flows, whereas neuro-
+TF models apply only to fixed-topology design parameters. Moreover,
+neither guarantees continuous-frequency passivity without post-hoc
+fitting or enforcement (0.1–7.7 s).
+We evaluate the frequency-domain accuracy via the unweighted
+root-mean-square error RMS |∆S| =
+ 1
+Nf m2
+P
+ℓ,a,b | ˆSab(fℓ) −
+Sab(fℓ)|21/2 against ground-truth EM labels, and verify full-
+spectrum passivity across ω ∈[0, ∞], flagging a model as non-
+passive at tolerance τ ∈{10−6, 10−4} if it is unstable or satisfies
+supω∈[0,∞] σmax(S(jω)) > 1 + τ.
+B. Main Results
+a) Accuracy and Passivity: Table I compares macromodel ac-
+curacy and passivity across all nine sub-families. Because electrical
+complexity varies widely across sub-families (from short hybrid
+bonds to slotted RDL channels), each sub-family is evaluated at the
+smallest anchor order k where the most accurate baseline attains a
+validation mean RMS |∆S| ≤2 × 10−3, capped at kmax.
+Our networks reduce mean RMS |∆S| by 42% on average over
+each row’s strongest baseline (49%–76% in overall mean against each
+individual tool), achieving the lowest mean error in eight of nine sub-
+families and the lowest maximum error in seven, despite predicting
+directly from unseen layout graphs without test-time EM simulation.
+Specifically, our sliced models lower mean error by 49%–65% on
+
+
+TABLE I
+COMPARISON OF MACROMODEL ACCURACY AND PASSIVITY VIOLATIONS ACROSS NINE SUB-FAMILIES (3,000 TEST STRUCTURES EACH). RMS |∆S|:
+MEAN / MAX ERROR (×10−3); #VIOLATIONS: NON-PASSIVE COUNT AT τ = 10−6 / 10−4; Ours / Best: MEAN-ERROR RATIO TO THE BEST BASELINE PER
+ROW; BOTTOM ROW: MEAN ERROR/RATIO AND TOTAL VIOLATIONS.
+family
+sub-family
+k
+MFT-NNLS
+MATLAB RF Toolbox
+Ansys Genequiv
+Ours
+Ours /
+Best
+RMS |∆S|
+#violations
+RMS |∆S|
+#violations
+RMS |∆S|
+#violations
+RMS |∆S|
+#violations
+signal
+lanes
+silicon interposer
+24
+1.87 / 10.6
+0 / 0
+5.42 / 47.8
+126 / 107
+2.07 / 15.9
+6 / 6
+0.653 / 2.83
+0 / 0
+0.35
+silicon bridge
+24
+0.964 / 4.30
+0 / 0
+3.06 / 59.1
+52 / 33
+1.27 / 4.88
+0 / 0
+0.489 / 2.03
+0 / 0
+0.51
+RDL-A
+32
+3.20 / 17.2
+37 / 33
+6.49 / 94.2
+47 / 42
+2.88 / 11.8
+3 / 2
+1.20 / 3.53
+0 / 0
+0.42
+RDL-B
+32
+2.92 / 19.9
+4 / 4
+6.86 / 121
+350 / 308
+2.91 / 12.1
+5 / 0
+1.33 / 4.35
+0 / 0
+0.46
+vertical
+transitions
+TSV
+24
+1.19 / 7.50
+0 / 0
+1.56 / 57.2
+41 / 35
+0.925 / 12.7
+0 / 0
+1.04 / 10.7
+0 / 0
+1.12
+micro-bump
+16
+0.634 / 0.899
+0 / 0
+1.33 / 5.94
+42 / 1
+1.46 / 8.50
+10 / 10
+0.363 / 1.86
+0 / 0
+0.57
+hybrid bond
+8
+0.891 / 1.54
+0 / 0
+1.97 / 19.8
+116 / 116
+0.970 / 1.71
+0 / 0
+0.458 / 1.10
+0 / 0
+0.51
+power
+delivery
+silicon-interposer mesh
+24
+1.30 / 3.78
+0 / 0
+2.67 / 7.08
+0 / 0
+1.74 / 10.4
+7 / 5
+1.01 / 3.22
+0 / 0
+0.78
+RDL-interposer mesh
+24
+1.79 / 5.52
+43 / 32
+2.08 / 52.3
+6 / 4
+2.33 / 9.07
+25 / 22
+0.935 / 1.78
+0 / 0
+0.52
+average / total
+1.64 / 7.92
+84 / 69
+3.49 / 51.6
+780 / 646
+1.84 / 9.67
+56 / 45
+0.831 / 3.48
+0 / 0
+0.58
+signal lanes, 43%–49% on micro-bumps and hybrid bonds, and 22%–
+48% on power-delivery meshes; on TSV, our model outperforms
+MFT-NNLS and RF Toolbox while coming within 12% of Ansys’s
+realization with lower maximum error (10.7 vs. 12.7). Whereas
+baselines fit poles per structure followed by post-hoc perturbation and
+truncation, our networks optimize directly within the passive space.
+For passivity, our networks achieve zero violations (0/0) across
+all sub-families. Moreover, all 459,000 realizations exported across
+all 17 orders (k = kmin, . . . , kmax) of the 27k test structures remain
+stable and satisfy σmax(S(jω)) ≤1 up to machine precision over
+ω ∈[0, ∞]. In contrast, the baselines leave 56–780 non-passive
+models in total (τ = 10−6, Table I) even after built-in passivity
+enforcement. These violations often peak between or above the
+sampled frequencies where discrete-grid checks miss them, and even
+small violations can trigger instability under passive terminations.
+16
+24
+32
+0.001
+0.01
+Ours
+Ansys
+MFT-NNLS
+4.3×
+2.9×
+1.6×
+MATLAB RF Toolbox
+state count k
+mean RMS |∆S|
+Fig. 4. Multi-order test accuracy on silicon-interposer lanes. The arrows show
+the mean-error gap and ratio to the best baseline.
+b) Multi-Order Slicing:
+Fig. 4 plots test error on silicon-
+interposer lanes from k = 16 to 32. Whereas baselines require over-
+parameterized fitting, passivity enforcement, and balanced truncation
+per target order, one forward pass of our network yields sliced real-
+izations that smoothly reduce error across all orders and outperform
+all three tools, with k = 24 (6.53 × 10−4) already surpassing all
+32-state baseline macromodels. While k = 32 still yields 54%–58%
+reductions on complex RDL lanes (Table I), the curve here flattens
+above k = 24 as residuals approach the single-solve EM noise floor,
+where further raw-label reduction increasingly reflects fitting solver
+jitter (Section IV-C).
+c) Runtime: Table II compares per-structure macromodel gen-
+eration time on a single Xeon Gold 6430 CPU core. Whereas
+conventional flows require 4.9–77 core-minutes per structure for full-
+wave EM simulation (over an hour for half of RDL lanes) plus 0.1–
+7.7 s for rational fitting and passivity enforcement, our framework
+maps a raw layout to its full-order (A, B, C, D) realization (and all
+lower-order slices) in a median of 36–85 ms, achieving an 11,000–
+39,000× speedup and enabling sub-100 ms turnaround for iterative
+package layout exploration once trained per technology family.
+TABLE II
+PER-STRUCTURE MACROMODEL GENERATION TIME ON A SINGLE XEON
+GOLD 6430 CPU CORE. EM SOLVE REPORTS MEAN (RANGE ACROSS
+SUB-FAMILIES); OURS REPORTS MEDIAN LAYOUT-TO-REALIZATION TIME.
+family
+EM Solve (core-min)
+Ours (ms)
+speedup
+signal lanes
+54.9 (32–77)
+85
+39,000×
+vertical transitions
+12.5 (4.9–21)
+69
+11,000×
+power delivery
+18.6 (15–22)
+36
+31,000×
+C. Robustness to EM Solver Noise
+Beyond improving accuracy on standard EM labels, cross-layout
+passive learning from deterministic geometry confers robustness
+to numerical fluctuations in full-wave solvers. Specifically, on a
+randomly sampled subset of signal-lane test structures, we average re-
+peated HFSS solves per structure under perturbed meshing and sweep
+settings to form a denoised S-parameter reference. Re-evaluating
+the existing macromodels against this independent reference without
+retraining or refitting reveals opposite trends. The mean RMS |∆S|
+for our layout-predicted models drops from 7.8 × 10−4 (against the
+original labels) to 5.6 × 10−4 (median per-structure ratio 0.66×).
+In contrast, the mean error rises from 1.27 × 10−3 to 1.50 × 10−3
+(median 1.20×) for MFT-NNLS, from 1.39 × 10−3 to 1.65 × 10−3
+(1.15×) for Ansys Genequiv, and from 4.0 × 10−3 to 4.1 × 10−3
+(1.03×, largely masked by higher baseline error) for MATLAB RF
+Toolbox. Because per-structure fitters optimize against a single EM
+solve, their poles and residues partially absorb run-specific solver
+jitter once model fidelity approaches the label noise floor. Conversely,
+our network maps deterministic layouts to pH realizations across
+tens of thousands of training structures, averaging out uncorrelated
+solver noise during training while remaining insulated from test-label
+fluctuations at inference. This contrast highlights an implicit denois-
+ing benefit of cross-layout learning, which captures the underlying
+physical response rather than single-solve numerical artifacts.
+
+
+V. CONCLUSION
+This paper presented an end-to-end macromodeling framework that
+maps physical layouts directly to nested, continuous-frequency pas-
+sive port-Hamiltonian macromodels. Experiments on 27k unseen test
+structures from a 270k-structure 8-port advanced-packaging dataset
+confirm 42% average (65% peak) lower mean error than established
+fitting tools, zero passivity violations, and sub-100 ms macromodel
+generation (11,000–39,000× speedup).
+REFERENCES
+[1] D. Kim, J. Park, Y. Oh, and B. Hwang, “TraceFormer: S-parameter
+prediction framework for PCB traces based on graph transformer,” in
+Proc. 61st ACM/IEEE Design Automation Conference (DAC).
+San
+Francisco, CA, USA: ACM, 2024, pp. 1–6.
+[2] T. Paik, J. Park, T. Kim, D. H. Jung, and D. Kim, “PCBFormer:
+Understanding 3D structure of RealWorld PCB traces for S-parameter
+prediction,” in Proc. IEEE/ACM International Conference on Computer-
+Aided Design (ICCAD).
+Munich, Germany: IEEE, 2025, pp. 1–8.
+[3] L. Liu, Y. Li, B. Lu, L. Shang, and F. Yang, “GNN-SP: Fast S-parameter
+estimation of chiplet interconnect via graph neural network,” IEEE
+Transactions on Components, Packaging and Manufacturing Technology,
+vol. 14, no. 10, pp. 1862–1871, Oct. 2024.
+[4] L. Zhang, J. Juang, Z. Kiguradze, B. Pu, S. Jin, S. Wu, Z. Yang,
+J. Fan, and C. Hwang, “Fast impedance prediction for power distribu-
+tion network using deep learning,” International Journal of Numerical
+Modelling: Electronic Networks, Devices and Fields, vol. 35, no. 2, p.
+e2956, 2022.
+[5] F. Feng, C. Zhang, J. Ma, and Q.-J. Zhang, “Parametric modeling of EM
+behavior of microwave components using combined neural networks and
+pole-residue-based transfer functions,” IEEE Transactions on Microwave
+Theory and Techniques, vol. 64, no. 1, pp. 60–77, Jan. 2016.
+[6] S. Grivet-Talocia and B. Gustavsen, Passive Macromodeling: Theory and
+Applications, ser. Wiley Series in Microwave and Optical Engineering.
+Wiley, 2016.
+[7] J. R. Phillips, L. Daniel, and L. M. Silveira, “Guaranteed passive
+balancing transformations for model order reduction,” IEEE Transactions
+on Computer-Aided Design of Integrated Circuits and Systems, vol. 22,
+no. 8, pp. 1027–1041, Aug. 2003.
+[8] P. Triverio, S. Grivet-Talocia, M. S. Nakhla, F. G. Canavero, and
+R. Achar, “Stability, causality, and passivity in electrical interconnect
+models,” IEEE Transactions on Advanced Packaging, vol. 30, no. 4, pp.
+795–808, Nov. 2007.
+[9] Ansys, Inc., “Ansys HFSS 3D Layout Help, Ansys Electromagnetics
+Suite 2024 R1,” https://ansyshelp.ansys.com, 2024.
+[10] B. Gustavsen and A. Semlyen, “Rational approximation of frequency
+domain responses by vector fitting,” IEEE Transactions on Power
+Delivery, vol. 14, no. 3, pp. 1052–1061, Jul. 1999.
+[11] B. Gustavsen, “Fast passivity enforcement for S-parameter models
+by perturbation of residue matrix eigenvalues,” IEEE Transactions on
+Advanced Packaging, vol. 33, no. 1, pp. 257–265, Feb. 2010.
+[12] S. Grivet-Talocia, “Passivity enforcement via perturbation of Hamilto-
+nian matrices,” IEEE Transactions on Circuits and Systems I: Regular
+Papers, vol. 51, no. 9, pp. 1755–1769, Sep. 2004.
+[13] C. P. Coelho, J. R. Phillips, and L. M. Silveira, “A convex programming
+approach for generating guaranteed passive approximations to tabulated
+frequency-data,” IEEE Transactions on Computer-Aided Design of Inte-
+grated Circuits and Systems, vol. 23, no. 2, pp. 293–301, Feb. 2004.
+[14] P. Benner, P. Goyal, and P. Van Dooren, “Identification of port-
+Hamiltonian systems from frequency response data,” Systems & Control
+Letters, vol. 143, p. 104741, 2020.
+[15] L. Zeng, J. Sun, X. Wu, D. Niu, T. Wang, Y. Lin, Z. Ye, and Z. Jin, “G-
+SpNN: GPU-accelerated passivity enforcement for S-parameter model-
+ing with neural networks,” in Proc. 62nd ACM/IEEE Design Automation
+Conference (DAC).
+San Francisco, CA, USA: IEEE, 2025, pp. 1–7.
+[16] F. Ferranti, L. Knockaert, and T. Dhaene, “Parameterized S-parameter
+based macromodeling with guaranteed passivity,” IEEE Microwave and
+Wireless Components Letters, vol. 19, no. 10, pp. 608–610, Oct. 2009.
+[17] T. Bradde, S. Grivet-Talocia, A. Zanco, and G. C. Calafiore, “Data-driven
+extraction of uniformly stable and passive parameterized macromodels,”
+IEEE Access, vol. 10, pp. 15 786–15 804, 2022.
+[18] P. Schwerdtner and M. Schaller, “Structured optimization-based model
+order reduction for parametric systems,” SIAM Journal on Scientific
+Computing, vol. 47, no. 1, pp. A72–A101, 2025.
+[19] H. M. Torun, A. C. Durgun, K. Ayg¨un, and M. Swaminathan, “Causal
+and passive parameterization of S-parameters using neural networks,”
+IEEE Transactions on Microwave Theory and Techniques, vol. 68,
+no. 10, pp. 4290–4304, Oct. 2020.
+[20] P. Xu, S. Xu, T. Chen, G. Chen, T. Ho, and B. Yu, “DeepOTF: Learning
+equations-constrained prediction for electromagnetic behavior,” ACM
+Transactions on Design Automation of Electronic Systems, vol. 29, no. 5,
+pp. 1–22, Sep. 2024, art. no. 80.
+[21] A. van der Schaft and D. Jeltsema, “Port-Hamiltonian systems theory:
+An introductory overview,” Foundations and Trends in Systems and
+Control, vol. 1, no. 2–3, pp. 173–378, 2014.
+[22] T. Kailath, Linear Systems.
+Englewood Cliffs, NJ: Prentice-Hall, 1980.
+[23] C. A. Beattie, V. Mehrmann, and P. Van Dooren, “Robust port-
+Hamiltonian representations of passive systems,” Automatica, vol. 100,
+pp. 182–186, Feb. 2019.
+[24] R. Bhatia, Positive Definite Matrices, ser. Princeton Series in Applied
+Mathematics.
+Princeton, NJ: Princeton University Press, 2007.
+[25] S. Brody, U. Alon, and E. Yahav, “How attentive are graph attention net-
+works?” in Proc. International Conference on Learning Representations
+(ICLR), 2022.
+[26] N. Vyas, D. Morwani, R. Zhao, I. Shapira, D. Brandfonbrener, L. Janson,
+and S. Kakade, “SOAP: Improving and stabilizing Shampoo using Adam
+for language modeling,” in Proc. International Conference on Learning
+Representations (ICLR), 2025.
+[27] B. Gustavsen, “MFT-NNLS: A toolbox for passive macromodeling from
+large immittance and scattering data sets using vector fitting and residue
+perturbation in MATLAB,” IEEE Transactions on Power Delivery,
+vol. 41, no. 4, pp. 1652–1662, Aug. 2026.
+[28] The MathWorks, Inc., “rationalfit: Approximate data using stable rational
+function object (RF Toolbox documentation),” https://www.mathworks.
+com/help/rf/ref/rationalfit.html, 2026.
+[29] Ansys, Inc., “Running State-Space Fitting on the Command Line
+(genequiv), Circuit Help, Ansys Electromagnetics Suite 2024 R1,”
+https://ansyshelp.ansys.com, 2024.
+[30] P. C. Opdenacker and E. A. Jonckheere, “A contraction mapping pre-
+serving balanced reduction scheme and its infinity norm error bounds,”
+IEEE Transactions on Circuits and Systems, vol. 35, no. 2, pp. 184–189,
+Feb. 1988.
+[31] B. C. Moore, “Principal component analysis in linear systems: Con-
+trollability, observability, and model reduction,” IEEE Transactions on
+Automatic Control, vol. 26, no. 1, pp. 17–32, 1981.

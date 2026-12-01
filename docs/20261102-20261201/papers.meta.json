@@ -1,0 +1,54 @@
+{
+  "label": "2026-11-02 ~ 2026-12-01",
+  "date": "2026-11-02 ~ 2026-12-01",
+  "generated_at": "2026-12-01T13:09:52",
+  "count": 3,
+  "papers": [
+    {
+      "paper_id": "20261102-20261201/2611.28778v3-learning-in-the-passive-space-end-to-end-muti-order-port-hamiltonian-macromodeling",
+      "section": "deep",
+      "title_en": "Learning in the Passive Space: End-to-End Muti-Order Port-Hamiltonian Macromodeling",
+      "authors": "Benchao Zhu, Keren Zhu",
+      "date": "2026-11-21",
+      "pdf": "https://arxiv.org/pdf/2611.28778v3",
+      "score": "9.0",
+      "evidence": "面向信号与电源完整性的学习型无源状态空间宏建模",
+      "tldr": "针对瞬态信号与电源完整性仿真中全波宏建模耗时且难以保证全频段无源的问题，论文提出图到状态空间的学习框架，用异构图编码器结合前缀嵌套的端口哈密顿参数化，直接在无源空间内优化布局到多阶宏模型的映射。该模型无需事后拟合或扰动即可保证严格无源性，并显著缩短建模时间。工作为高速系统SI/PI仿真提供了端到端、快速可靠的紧凑宏建模途径。",
+      "tags": "query:si-pi",
+      "abstract_en": "Accurate transient signal- and power-integrity simulation requires compact state-space macromodels that remain strictly passive across all frequencies. Conventional electromagnetic (EM) macromodeling requires minutes to hours of full-wave simulation, whereas both rational fitters and learned frequency-response surrogates rely on post-hoc fitting or passivity perturbation that degrades accuracy without guaranteeing full-spectrum passivity. We present a graph-to-state-space learning framework that optimizes directly within the passive space to map physical layouts to multi-order port-Hamiltonian (pH) macromodels. The network combines a heterogeneous layout-graph encoder with a complete, prefix-nested pH parameterization that assembles unconstrained outputs into a Lyapunov-stable, continuous-frequency passive realization, and slicing its leading $k$ states directly yields valid order-$k$ macromodels in one forward pass without post-hoc model order reduction. Using a geometric-mean multi-order loss and a progressive order-growth curriculum, we train all orders directly on observable S-parameters without reference state-space realizations. Experiments on 27k unseen test structures from a 270k-structure advanced-packaging dataset show that our method reduces mean S-parameter error by 42% on average (up to 65%) compared with MFT-NNLS, MATLAB RF Toolbox, and Ansys Genequiv fitted to ground-truth EM responses, with zero passivity violations among all 459,000 exported realizations. Each layout is mapped to macromodels in 36-85 ms (11,000-39,000 times faster than EM-based flows), and re-evaluation on denoised multi-solve EM references confirms reduced sensitivity to single-solve numerical jitter that per-structure fitters partially absorb.",
+      "source": "arxiv",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "paper_id": "20261102-20261201/2611.22057v2-qcap-a-physics-corrected-graph-neural-network-for-the-capacitance-matrix-of-any-planar-superconducting-device-layout",
+      "section": "deep",
+      "title_en": "QCap: a physics-corrected graph neural network for the capacitance matrix of any planar superconducting device layout",
+      "authors": "Sadman Ahmed Shanto, Saikat Das, Eli M. Levenson-Falk",
+      "date": "2026-11-17",
+      "pdf": "https://arxiv.org/pdf/2611.22057v2",
+      "score": "8.0",
+      "evidence": "机器学习模型预测任意平面版图的麦克斯韦电容矩阵，绕过电磁仿真",
+      "tldr": "针对器件版图电容提取依赖耗时电磁仿真、已有机器学习方法又受限于特定元件且需大量同类训练数据的问题，论文提出物理校正图神经网络QCap。该方法设计通用图嵌入算法，将任意平面超导器件版图转换为统一图结构，从而在数秒内预测麦克斯韦电容矩阵。与Ansys Q3D需要数分钟至数小时相比，QCap显著加速电容提取，为版图级寄生电容快速评估提供了可迁移的机器学习途径。",
+      "tags": "query:bga-xtalk",
+      "abstract_en": "Electromagnetic simulations of device layouts to extract capacitance are computationally intensive, a major obstacle to accurate design of circuit devices. Machine learning models can bypass these simulations, but previous approaches have been restricted to layouts using only particular components, and require thousands of simulations of those same components as training data. We present QCap, a model that accurately predicts the Maxwell capacitance matrix of an arbitrary superconducting device layout in seconds, compared to minutes to hours of Ansys Q3D simulations. We develop a novel design-embedding algorithm that converts the layout into a universal graph format, allowing the model to work with any layout created with any tool. To achieve high accuracy, we obtain a coarse physics prior from a fast method of moments simulation of capacitance, then train the model to correct this prior. On 4,009 test designs withheld from training data the model outputs agree with Q3D simulations to a median error of 0.177%, and on never-seen component families it stays below 1% error. We demonstrate the model's scaling by obtaining the capacitance matrix of a 9-superconducting-qubit device in 12 seconds on a laptop (compared to 19.9 h and 228 GB of memory in Ansys) with sub-percent error, and capacitance of a (too large to simulate) 100-qubit, 781-conductor device in 3.4 min on a laptop. We provide the open-source models and data on SQuADDS and Hugging Face. Our results provide a powerful tool for large-scale accurate circuit design and guide the development of models to bypass other physical simulations.",
+      "source": "arxiv",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "paper_id": "20261102-20261201/2611.21982v1-emerging-vertical-power-delivery-in-ai-data-centers-challenges-and-solutions",
+      "section": "quick",
+      "title_en": "Emerging Vertical Power Delivery in AI Data Centers: Challenges and Solutions",
+      "authors": "Charles Isaac Zahner, Amirhossein Habibi, Mehdi Ferdowsi",
+      "date": "2026-11-16",
+      "pdf": "https://arxiv.org/pdf/2611.21982v1",
+      "score": "7.0",
+      "evidence": "PDN阻抗行为与供电架构综述",
+      "tldr": "面对AI数据中心处理器电流将超2000A、横向供电受供电路径与PDN阻抗限制的问题，论文系统综述了向垂直供电转型的技术路线。文章分析了800V直流供电架构与PDN阻抗行为，梳理了垂直供电实现方案、变换器设计、封装技术以及集成稳压器和嵌入式无源器件。综述为超大电流场景下的电源分配网络与封装集成设计提供了有价值的参考。",
+      "tags": "query:si-pi",
+      "abstract_en": "The rapid growth of artificial intelligence (AI) workloads is increasing power demand in AI data centers, and processor current is projected to reach 2000 A and beyond. This trend is exposing the limitations of lateral power delivery (LPD) to processors and has motivated growing interest in vertical power delivery (VPD). This paper reviews the power delivery network (PDN) of AI data centers and the upcoming transition from LPD to VPD. First, the 800 VDC power delivery architecture, the impedance behavior of the PDN, and the limitations of LPD are discussed. Then, VPD implementation approaches, reported converter designs, and packaging technologies are examined, together with integrated voltage regulators (IVRs) and embedded passive components. In addition, power integrity simulations are presented to compare regulator and plane positions, from which a set of PDN design guidelines is derived. The results show that moving a voltage regulator module (VRM) from 50 mm away to directly below the die reduces the loop inductance by nearly half. In a complete PDN, this relocation lowers the low-frequency anti-resonant peak, whereas the mid- and high-frequency impedance depends on the decoupling stages and the position of the power and ground planes. This paper also shows that achieving practical VPD remains closely tied to challenges such as regulator height, passive-component embedding, and thermal management.",
+      "source": "arxiv",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "errors": []
+}
