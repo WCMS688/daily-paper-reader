@@ -1,0 +1,61 @@
+{
+  "mode": "skims",
+  "generated_at": "2026-12-01T13:27:02.447655+00:00",
+  "stats": {
+    "mode": "skims",
+    "forced_all_quick": true,
+    "min_score": 8.0,
+    "deep_divecandidates": 1,
+    "deep_cap": null,
+    "deep_selected": 0,
+    "quick_candidates": 1,
+    "quick_skim_target": null,
+    "quick_selected": 1
+  },
+  "deep_dive": [],
+  "quick_skim": [
+    {
+      "id": "2611.28778v3",
+      "source": "arxiv",
+      "title": "Learning in the Passive Space: End-to-End Muti-Order Port-Hamiltonian Macromodeling",
+      "abstract": "Accurate transient signal- and power-integrity simulation requires compact state-space macromodels that remain strictly passive across all frequencies. Conventional electromagnetic (EM) macromodeling requires minutes to hours of full-wave simulation, whereas both rational fitters and learned frequency-response surrogates rely on post-hoc fitting or passivity perturbation that degrades accuracy without guaranteeing full-spectrum passivity. We present a graph-to-state-space learning framework that optimizes directly within the passive space to map physical layouts to multi-order port-Hamiltonian (pH) macromodels. The network combines a heterogeneous layout-graph encoder with a complete, prefix-nested pH parameterization that assembles unconstrained outputs into a Lyapunov-stable, continuous-frequency passive realization, and slicing its leading $k$ states directly yields valid order-$k$ macromodels in one forward pass without post-hoc model order reduction. Using a geometric-mean multi-order loss and a progressive order-growth curriculum, we train all orders directly on observable S-parameters without reference state-space realizations. Experiments on 27k unseen test structures from a 270k-structure advanced-packaging dataset show that our method reduces mean S-parameter error by 42% on average (up to 65%) compared with MFT-NNLS, MATLAB RF Toolbox, and Ansys Genequiv fitted to ground-truth EM responses, with zero passivity violations among all 459,000 exported realizations. Each layout is mapped to macromodels in 36-85 ms (11,000-39,000 times faster than EM-based flows), and re-evaluation on denoised multi-solve EM references confirms reduced sensitivity to single-solve numerical jitter that per-structure fitters partially absorb.",
+      "authors": [
+        "Benchao Zhu",
+        "Keren Zhu"
+      ],
+      "primary_category": "cs.AR",
+      "categories": [
+        "cs.AR",
+        "cs.LG"
+      ],
+      "published": "2026-11-21T12:46:44+00:00",
+      "link": "https://arxiv.org/pdf/2611.28778v3",
+      "tags": [
+        "keyword:BGA-XTALK",
+        "keyword:si-pi",
+        "query:BGA-XTALK",
+        "query:si-pi"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "passive state-space macromodels for signal- and power-integrity simulation",
+      "llm_evidence_cn": "面向信号与电源完整性仿真的无源状态空间宏观模型",
+      "llm_evidence": "面向信号与电源完整性仿真的无源状态空间宏观模型",
+      "canonical_evidence": "面向信号与电源完整性仿真的无源状态空间宏观模型",
+      "llm_tldr_en": "Learns multi-order port-Hamiltonian state-space macromodels directly in the passive space from layout graphs, guaranteeing full-spectrum passivity for fast signal- and power-integrity transient simulation.",
+      "llm_tldr_cn": "瞬态信号完整性与电源完整性仿真需要全频段严格无源的紧凑状态空间宏观模型，而全波提取耗时数分钟至数小时，有理拟合与学习型频响代理又依赖事后拟合或扰动无源性、精度受损。作者提出图到状态空间的学习框架，在无源空间内直接优化，将物理版图映射为多阶端口哈密顿宏观模型。方法结合异构图编码器与前缀嵌套的端口哈密顿参数化，可直接保证全频段无源性。该结果使版图到无源宏观模型的端到端生成成为可能，显著加速SI/PI瞬态仿真。",
+      "llm_tldr": "瞬态信号完整性与电源完整性仿真需要全频段严格无源的紧凑状态空间宏观模型，而全波提取耗时数分钟至数小时，有理拟合与学习型频响代理又依赖事后拟合或扰动无源性、精度受损。作者提出图到状态空间的学习框架，在无源空间内直接优化，将物理版图映射为多阶端口哈密顿宏观模型。方法结合异构图编码器与前缀嵌套的端口哈密顿参数化，可直接保证全频段无源性。该结果使版图到无源宏观模型的端到端生成成为可能，显著加速SI/PI瞬态仿真。",
+      "llm_title_zh": "在无源空间中学习：端到端多阶端口哈密顿宏观建模",
+      "llm_motivation_cn": "传统EM宏观建模需长时间全波仿真，有理拟合与学习型代理依赖事后拟合或无源性扰动，难以保证全频段无源。",
+      "llm_method_cn": "提出图到状态空间学习框架，用异构图编码器与前缀嵌套端口哈密顿参数化，在无源空间内直接优化版图到宏观模型的映射。",
+      "llm_result_cn": "生成的紧凑多阶端口哈密顿宏观模型在全频段严格无源，避免了拟合后处理带来的精度损失。",
+      "llm_conclusion_cn": "为高速系统SI/PI瞬态仿真提供端到端、可保证无源性的宏观建模新途径。",
+      "llm_tags": [
+        "query:si-pi"
+      ],
+      "matched_query_tag": "query:si-pi",
+      "matched_query_text": "Advanced modeling and optimization techniques for SI/PI in high speed systems",
+      "matched_requirement_id": "req-7",
+      "selection_source": "fresh_fetch"
+    }
+  ]
+}

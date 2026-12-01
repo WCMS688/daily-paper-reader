@@ -54,11 +54,11 @@
     <strong class="dpr-home-dashboard-count">共 3 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
-    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>2 次</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>2</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>1</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-01 13:09:49 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-01 13:27:04 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>本期共处理 3 篇论文，精读 2 篇、速读 1 篇，其中两篇精读都聚焦“用机器学习或结构化建模加速器件与系统仿真”。</p>
-<p>最值得看的是两篇精读论文：端到端多阶 Port-Hamiltonian 宏模型（9.0 分）为复杂系统的降阶建模提供了可解释的保结构路线，QCap 用物理校正图神经网络预测任意平面超导器件的电容矩阵（8.0 分），兼顾通用性与物理一致性。</p>
-<p>建议普通读者先看这两篇精读论文的方法框架，重点理解“物理约束如何嵌入模型”，再回头把速读的 AI 数据中心垂直供电挑战作为应用背景补上。</p>
+<p>本月精读两篇高分手稿：端口哈密顿宏观建模（9.0）与可校正电容矩阵的图神经网络 QCap（8.0），速读 AI 数据中心垂直供电挑战。最值得关注端到端多阶降阶建模和物理校正 GNN 在超导器件版图电容提取上的落地潜力。普通读者可先读 QCap 了解物理约束如何提升预测可信度，再按需跟进供电架构综述。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
