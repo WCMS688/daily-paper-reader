@@ -1,0 +1,1478 @@
+1
+Sequence-to-Sequence Neural Surrogate Modeling of Transient
+Responses in High-Speed Links with Variable Design Parameters
+Julian With¨oft, Shayan Ghanbari, Werner John, Emre Ecik, Ralf Br¨uning, J¨urgen G¨otze
+Abstract—This paper presents sequence-to-sequence (seq2seq)
+neural surrogates for high-speed transient response modeling
+and signal integrity analysis in fixed and variable design pa-
+rameter spaces. To identify the structural requirements for
+prediction accuracy, multiple neural architectures were evaluated
+with respect to different training strategies such as sample-
+based and unit interval-based, as well as input configurations
+such as TX-only and TX+RX. For fixed design parameters,
+feedforward neural networks achieve accuracy comparable to
+recurrent models while requiring lower computational cost, as
+the static mapping can be approximated by fully connected and
+non-sequential representations. Variable design parameters alter
+the electromagnetic characteristics of the interconnect, which
+creates parameter-dependent temporal dynamics that require
+sequence-aware architectures to resolve the evolving interac-
+tions within the transient response. The results based on a
+14-dimensional variable design parameter scenario show that
+while autoregressive TX+RX feedback suffers from severe phase
+drift and error propagation under variable conditions, non-
+autoregressive TX-only inference leads to stability. To overcome
+the structural limitations of standard decoders, a recurrent Early
+Fusion LSTM is proposed, which injects design parameters at the
+initial encoding stage. This approach achieves superior prediction
+accuracy, with an RMSE of 31.0 mV and an R2 of 99.51%
+for transient waveform prediction, an RMSE of 30.7 mV and
+an R2 of 99.57% for eye-height prediction, and an RMSE of
+19.5 ps and an R2 of 99.94% for eye-width prediction. These
+results demonstrate that neural seq2seq surrogates are accurate
+for transient response modeling and signal integrity analysis in
+complex variable design parameter spaces.
+Index Terms—Early fusion, eye-diagram analysis, high-speed
+interconnects, long short-term memory (LSTM), recurrent neural
+networks, sequence-to-sequence (seq2seq), signal integrity (SI),
+transient response modeling, variable design parameter spaces.
+I. INTRODUCTION
+R
+ISING data rates and increasing printed circuit board
+(PCB) complexity have made signal integrity (SI) a
+critical aspect of any high-speed system design today. Ac-
+curate time-domain transient simulations are essential for the
+This work has been submitted to the IEEE for possible publication.
+Copyright may be transferred without notice, after which this version may
+no longer be accessible.
+This work is funded as part of the research project KI4BoardNet in the fund-
+ing programme MANNHEIM (BMBF) (Grant numbers 16ME0779/TUDO
+- 16ME0777/IDMT). The responsibility for this publication is held by the
+authors only.
+Julian With¨oft, Shayan Ghanbari, Emre Ecik and J¨urgen G¨otze are with
+the Information Processing Lab, Faculty for Electrical Engineering and
+Information Technology, TU Dortmund, Germany (e-mail: {julian.withoeft,
+shayan.ghanbari, emre.ecik, juergen.goetze}@tu-dortmund.de)
+Werner John is with Pyramide2525, Paderborn, Germany and the Informa-
+tion Processing Lab, Faculty for Electrical Engineering and Information Tech-
+nology, TU Dortmund, Germany (e-mail: werner.john@pyramide2525.de)
+Ralf Br¨uning is with EMC Technology Center Paderborn, Zuken GmbH,
+Paderborn, Germany (e-mail: ralf.bruening@de.zuken.com)
+evaluation of SI metrics such as eye diagrams as they provide
+information on the full dynamic behavior of interconnects.
+However, these simulations are often computationally expen-
+sive, especially when long bit sequences are involved. To
+address these challenges, machine learning (ML) has emerged
+as a promising approach to accelerate existing simulation
+frameworks to replace the repetitive long bit response sim-
+ulation with predictive surrogate models. These methods can
+significantly reduce simulation time at high accuracy, which
+enables faster design iterations and efficient exploration of
+large design spaces. This is particularly beneficial to reduce
+the number of design cycles required by the PCB developer
+to ensure SI. As a result, data-driven modeling is becoming
+an increasingly relevant tool in modern SI analysis.
+The increasing demand for faster and more efficient SI
+analysis in high-speed digital systems has led to a notable
+increase in ML-based modeling approaches, especially for
+transient response prediction.
+Early work in [1], [2] demonstrated that recurrent neural
+networks (RNNs) and long short-term memory (LSTM) mod-
+els can learn the temporal behavior of high-speed links based
+on the example of a single transmission line with fixed geo-
+metric design parameters. These models predict the receiver
+(RX) voltage sample-by-sample autoregressively based on a
+lookback of past transmitter (TX) and RX values, using a
+teacher-forcing strategy during training. Accurate predictions
+were achieved for both NRZ and PAM-4 signaling.
+Further research in [3] combined convolutional layers with
+LSTMs to create a hybrid convolutional neural network
+(CNN)-LSTM approach, which enhances feature extraction
+and improves prediction accuracy. Their approach also utilized
+adaptive hyperparameter tuning to accelerate convergence of
+the models. More complex interconnect structures compared
+to the simple transmission line in [1], [2] were analyzed,
+but the design parameters remained fixed as before. In [4],
+temporal convolutional networks (TCNs) were proposed to
+replace recurrent architectures with dilated causal convolu-
+tions and residual blocks to achieve longer memory capacity
+with lower computational cost than LSTMs or CNN-LSTMs.
+The TCN showed faster convergence, reduced training data
+requirements, and superior accuracy for different high-speed
+channels. It also allowed models to utilize smaller lookback
+and larger lookahead windows for higher efficiency in fixed
+design parameter scenarios.
+While the aforementioned works relied on RX-dependent
+training, TX-only approaches also emerged as an efficient
+alternative, because they eliminate the need for RX feedback
+and autoregressive (AR) rollout through prediction of channel
+responses solely from TX sequences at the input. In [5], [6],
+arXiv:2610.24141v1  [eess.SP]  16 Oct 2026
+
+
+2
+this principle was demonstrated using fully connected neural
+networks to model RX responses from TX bit streams, while
+[7] further advanced the approach with bidirectional LSTM
+(BiLSTM) architectures, which achieved superior performance
+in both eye metric reconstruction and waveform prediction.
+Additionally, in [6], [7], validation with oscilloscope measure-
+ments was conducted, which confirmed strong agreement be-
+tween predicted, simulated, and measured transient responses
+and eye diagrams.
+Other improvements have been focused on training stability
+and accuracy at signal edges in fixed design parameter setups.
+Batch normalization was incorporated into RNNs in [8], which
+helped to mitigate prediction errors at sharp transitions of
+the transient waveform, while also stabilizing and shortening
+training. In [9], [10], a deep simple recurrent unit (SRU)
+model was proposed to accelerate training and improve signal
+prediction compared to gated recurrent unit (GRU), LSTM,
+and RNN models, especially around signal edges.
+In [11], [12], transfer learning was used for initialization of
+models for unseen interconnect setups based on a pre-trained
+deep SRU. This improved convergence and accuracy compared
+to Xavier initialization. The drawback of transfer learning is
+that it requires some retraining for each new configuration.
+Therefore, it does not provide a unified surrogate that gener-
+alizes on the whole continuous parameter space.
+A different approach can be found in [13], which uses a
+two-stage graph neural network (GNN)-RNN cascade to model
+both driver and channel behavior based on varying topologies.
+However, the evaluated channel conditions remain relatively
+slow, as the fastest rise and fall times are restricted to 2 ns,
+which limits the applicability to modern high-speed systems.
+In summary, while these studies have clearly advanced the
+state of the art, they are confined to single-link modeling
+assuming fixed structural PCB configurations, rely on transfer
+learning to apply the model to different channel conditions,
+or allow for variable channel parameters and topologies, but
+operate under limited high-speed conditions. As a conse-
+quence, most methods lack the ability to generalize over a
+continuous range of physical design parameters, which is
+critical in the early design space exploration phase of high-
+speed systems. Moreover, while AR rollout performs well
+for fixed configurations, its prevalence in the literature intro-
+duces computational inefficiencies and susceptibility to error
+accumulation when scaled to variable design spaces. Finally,
+many studies directly accept the complexity of recurrent neural
+networks due to the temporal structure of the input and output
+data without previous analysis of simpler feedforward neural
+network structures.
+To address these limitations, this work introduces a
+sequence-to-sequence (seq2seq) neural surrogate modeling
+framework for the prediction of transient responses in high-
+speed interconnects with variable design parameters. When
+design parameters such as transmission line lengths, termi-
+nation resistors, or characteristic impedances are varied, they
+alter the electromagnetic characteristics of the channel. This
+creates complex parameter-dependent temporal dynamics that
+often lead to severe error accumulation in AR models. When
+formulating transient modeling as a seq2seq problem, the ar-
+chitecture decouples the feature extraction of the input history
+and design parameters in the encoder from the generation
+of the output sequence in the decoder. The separation of
+encoder and decoder allows for the combination of design
+parameters and the dynamic signal history, which results in
+a surrogate model that can learn the relationship between a
+high-dimensional continuous design space and the transient
+waveforms. The core contributions of this work are as follows:
+• Evaluation of Seq2Seq Formulations: A comparison of
+four modeling configurations is conducted with sample-
+based vs. unit interval (UI)-based data representations,
+and AR (TX+RX) vs. non-AR (TX-only) inference
+modes. The results reveal that while AR feedback is
+common in the literature for fixed design parameter
+scenarios, it is prone to error propagation and numerical
+instability in variable design parameter scenarios.
+• Architectural Comparison for Fixed vs. Variable De-
+sign Parameters: For static and fixed-parameter setups,
+the results demonstrate that computationally lightweight
+fully connected networks are on par with complex recur-
+rent models in terms of predictive accuracy. In contrast,
+it is shown that variable design parameter spaces require
+sequence-aware architectures to resolve shifting electro-
+magnetic temporal dynamics.
+• Superior Accuracy via Early Fusion LSTMs: In vari-
+able cases, the Early Fusion LSTM architecture, which in-
+jects the static physical design parameters into the initial
+sequence encoding stage, is more accurate compared to
+any intermediate fusion architecture that fuses sequence
+history with design parameters in the latent space, and
+even outperforms transformer architectures.
+• Continuous 14-Dimensional Design Space General-
+ization: Integration of the non-AR seq2seq formulation
+with early parameter fusion leads to a universal LSTM
+surrogate capable of learning the relationship between
+a complex 14-dimensional continuous design parameter
+space and the output transient responses. It achieves an
+RMSE of 31.0 mV at an R2 of 99.51% for transient
+waveform prediction, 30.7 mV RMSE with 99.57% R2
+for eye-height prediction, and 19.5 ps RMSE with 99.94%
+R2 for eye-width prediction on the test dataset.
+II. PCB INTERCONNECT STRUCTURES
+Two PCB interconnect structures for transient response
+modeling were considered, including applications with fixed
+and variable design parameters.
+A. DDR3 DQ Point-to-Point Interconnect
+Primarily, the DDR3 DQ point-to-point interconnect shown
+in Fig. 1 was utilized [14]. This is a memory system with
+a single TX and RX, and three transmission line segments
+terminated by resistor R1 at the VTT midpoint supply voltage
+(VDDQ/2). The TX includes a variable internal resistance
+Rin,tx and capacitance Cin,tx, while the RX consists of a
+variable input capacitance Cin,rx and a high-impedance 1 MΩ
+input resistance. This structure is evaluated based on transient
+simulations in LTspice [15]. To ensure that the surrogate
+
+
+3
+TABLE I
+PCB AND IC PARAMETERS AND THEIR RANGES FOR THE DDR3 DQ
+POINT-TO-POINT INTERCONNECT [14]
+Parameter
+Min.
+Max.
+Clock Frequency fclock
+100 MHz
+800 MHz
+Supply Voltage (VDDQ)
+1.2 V
+2.5 V
+Rise and Fall Time tr = tf
+100 ps
+500 ps
+TX Resistor Rin,tx
+10 Ω
+50 Ω
+TX Capacitance Cin,tx
+0.1 pF
+7 pF
+RX Capacitance Cin,rx
+0.1 pF
+7 pF
+Transmission Line Length TL1
+1 mm
+200 mm
+Transmission Line Length TL2
+1 mm
+25 mm
+Transmission Line Length TL3
+1 mm
+200 mm
+Characteristic Impedance Z0,TL1
+30 Ω
+90 Ω
+Characteristic Impedance Z0,TL2
+30 Ω
+90 Ω
+Characteristic Impedance Z0,TL3
+30 Ω
+90 Ω
+Termination Resistor R1
+1 Ω
+200 Ω
+Dielectric Constant ϵeff
+3
+5
+Fig. 1. DDR3 DQ point-to-point interconnect [14].
+models learn dynamic and generalized signaling behaviors, the
+parameter space summarized in Table I also varied the stimulus
+parameters, such as the clock frequency fclock, supply voltage
+VDDQ, as well as rise and fall times tr/tf, in addition to these
+PCB design parameters.
+The data was generated using two scenarios, namely the
+fixed and the variable design parameter cases. For the fixed
+design parameter scenario, 7 random channel configurations
+within the ranges of Table I were simulated. Each fixed case
+was stimulated with a pseudo-random bit sequence (PRBS)-
+15 stimulus to generate a 32,768-bit response, which was
+then chronologically partitioned based on a 70-15-15% train-
+validation-test split. The variable design parameter scenario
+used Latin Hypercube Sampling (LHS) to cover the entire
+design space of Table I. For this case, a PRBS-10 stimulus was
+applied to each unique configuration to generate a large dataset
+with 40,000 training, 10,000 validation, and 10,000 test sam-
+ples. This leads to an aggregate bit volume of approximately
+40 million training, 10 million test, and 10 million validation
+bits and results in a dense design parameter space coverage
+for surrogate model training without requiring extended bit
+sequences per sample.
+B. DDR4 CK Daisy Chain Interconnect
+To further evaluate the fixed modeling scenario, the DDR4
+CK daisy chain interconnect shown in Fig. 2 was also an-
+alyzed. This topology has one TX and two RX, which are
+Fig. 2.
+DDR4 CK daisy chain interconnect with transient predictions
+evaluated at the first RX IC3.
+modeled as I/O buffer information specification (IBIS) models,
+specifically a Samsung K4A4G045WD model for the two
+RX and a Micron MT40A2G4 model for the TX. Transient
+predictions were evaluated at the first RX IC3. Fig. 2 shows
+the interconnect structure with multiple coupled differential-
+pair microstrip transmission lines of different lengths and
+approximately 100 Ωdifferential impedance as well as an
+RC termination branch with two 47 Ωresistors and 1 µF
+capacitance and several vias along the signal path. The clock
+frequency was set to 1600 MHz in accordance with the
+DDR4-3200 speedgrade. Simulations were performed using
+the Zuken eCADSTAR SI software [16]. Consistent with the
+previous fixed-parameter scenario, a PRBS-15 stimulus and
+the identical 70-15-15% data split were utilized.
+III. NEURAL NETWORKS
+Neural networks are universal function approximators that
+learn nonlinear input-output relationships [17]. They are based
+on fully connected layers, which compute
+a[l] = ϕ
+
+W[l]a[l−1] + b[l]
+,
+(1)
+where W[l] and b[l] are learnable weights and biases, and ϕ
+is a nonlinear activation function. The weights and biases are
+optimized iteratively via backpropagation using gradient-based
+optimizers such as Adam [18]. When all neurons between
+adjacent layers are connected, the network is referred to as a
+dense or fully connected network. Dense networks are simple
+from an architectural point of view, but act as an important
+baseline because their capacity to approximate arbitrary func-
+tions makes them competitive for many problem formulations
+[19].
+Many learning problems, however, include data with tempo-
+ral structure, which motivates architectures that model these
+sequential dependencies. RNNs achieve exactly this using a
+hidden state ht that is updated at each time step based on the
+current input and the previous state [20]. At each time step t,
+the hidden state is updated as
+ht = ϕ(Whht−1 + Wxxt + b) ,
+(2)
+where Wh and Wx are learnable weight matrices and xt
+is the input at time t. RNNs are architecturally simple, but
+cannot retain information over long sequences due to vanishing
+gradients during backpropagation through time [21]. LSTM
+networks [22] address this using a cell state ct and three
+multiplicative gates, namely the input, forget, and output gates,
+that regulate the flow of information. The additive nature of
+
+
+4
+Fig. 3. Illustration of sample-based (top) and UI-based (bottom) model input formulations. The lookback (LB) window (WLB) provides causal TX and RX
+context, while the prediction window (P) defines the model output target.
+the cell state update provides a clear gradient path, which
+enables the network to learn dependencies over longer time
+horizons. BiLSTM networks [23] process the sequence in
+both the forward and backward directions and concatenate
+the resulting hidden states to analyze the context from both
+past and future at every position. Several variants have been
+proposed to reduce the computational complexity of LSTMs in
+terms of their four interacting gate computations and separate
+cell state carried at each time step. The GRU [24] merges
+the cell and hidden state and reduces this to two gates, while
+the SRU [25] further parallelizes element-wise state updates
+for significantly faster training and inference. Both achieve
+comparable accuracy to LSTMs on many tasks while reducing
+model complexity, but neither consistently beats LSTMs in
+terms of accuracy.
+The Transformer architecture [26] takes a completely differ-
+ent approach and replaces recurrence with self-attention. Every
+position in the sequence attends to all others simultaneously:
+Attention(Q, K, V) = softmax
+ QKT
+√dhead
+
+V,
+(3)
+where queries Q, keys K, and values V are linear projections
+of the input, and √dhead is a scaling factor to prevent the dot
+products from becoming too large. Multiple attention heads
+are used in parallel on different learned projections to analyze
+dependencies based on different representations. This large
+receptive field makes the Transformer well-suited to sequence-
+related tasks where long-range dependencies are critical.
+IV. TRANSIENT MODELING WITH NEURAL NETWORKS
+At its core, transient response modeling with neural net-
+works can be formulated as a sequence-to-sequence (seq2seq)
+modeling task [27]. Given a lookback window of causal TX
+signals and optionally RX signals, the model predicts the next
+RX output. The formulation differs along two dimensions,
+namely the input representation (sample-based vs. UI-based)
+and the inference mode (AR TX+RX vs. non-AR TX-only),
+which leads to four modeling configurations as illustrated in
+Fig. 3.
+In the sample-based formulation, at discrete time index k,
+the TX and RX lookback vectors of WLB raw time-domain
+samples are
+xTX
+k
+=
+
+vTX
+k−WLB, . . . , vTX
+k−1
+T ∈RWLB,
+(4)
+xRX
+k
+=
+
+vRX
+k−WLB, . . . , vRX
+k−1
+T ∈RWLB,
+(5)
+and the model predicts the subsequent P output samples ˆyk =
+
+vRX
+k , . . . , vRX
+k+P −1
+T ∈RP . During inference, the temporal
+window advances to k + P to generate the next output. This
+formulation and multi-step rolling forecast approach during
+inference are consistent with the prediction methodologies
+adopted in the literature [3], [4]. It should be noted that while
+inference advances by P steps, the generation of training
+datasets typically utilizes overlapping windows to maximize
+coverage and data volume.
+In the UI-based formulation, WLB and P are defined in
+units of UIs. Let ns = fs · TUI denote the number of samples
+per UI. The TX lookback input includes the current UI being
+predicted in addition to the WLB previous UIs, because UI-
+boundary alignment removes the TX-to-RX delay offset:
+xTX
+k
+=
+
+vTX
+k−WLB·ns, . . . , vTX
+k+P ·ns−1
+T ∈R(WLB+P )·ns,
+(6)
+xRX
+k
+=
+
+vRX
+k−WLB·ns, . . . , vRX
+k−1
+T ∈RWLB·ns,
+(7)
+
+
+5
+where the TX vector includes (WLB+P)·ns samples covering
+both past and current TX, while the RX lookback includes
+only the past WLB · ns samples. The prediction target is
+ˆyk =
+
+vRX
+k , . . . , vRX
+k+P ·ns−1
+T ∈RP ·ns. It should be noted
+that the UI processing needs reliable switching thresholds to
+function. Therefore, degraded channels in the variable design
+parameter space that lack these thresholds were excluded from
+this specific formulation, which results in a reduced UI-based
+dataset with 13,130 training, 3,375 validation, and 3,310 test
+samples.
+To unify both the sample-based and UI-based formulations
+using a general surrogate framework, let L denote the number
+of predicted samples per inference step, i.e., L = P for the
+sample-based approach and L = P · ns for the UI-based
+approach. The surrogate prediction for the TX+RX case at
+time index k, which is conditioned on the design parameters
+p, is
+ˆyk = F
+ xTX
+k , xRX
+k , p; θ
+
+,
+(8)
+where θ denotes the learnable parameters of the neural net-
+work. In the fixed design parameter scenario, the relationship
+is reduced to F
+ xTX
+k , xRX
+k ; θ
+
+because the design parameters p
+can be omitted. In the AR TX+RX mode, the predicted output
+ˆyk ∈RL is fed back to update the RX lookback for the next
+inference step at time k + L:
+xRX
+k+L =
+
+xRX
+k [L:] , ˆyk
+T .
+(9)
+Here, xRX
+k [L:] is the current RX lookback vector with the
+oldest L entries discarded. The complete causal context is
+utilized, but there is also a risk of error accumulation over
+long prediction horizons.
+In the TX-only mode, the RX lookback is omitted:
+ˆyk = F
+ xTX
+k , p; θ
+
+.
+(10)
+This eliminates the AR error propagation risk at the cost of
+reduced input information. All four combinations of input
+representation and inference mode are investigated in this
+work.
+The seq2seq formulation of transient response modeling
+calls for encoder-decoder architectures [27], in which an
+encoder compresses the input lookback into a latent represen-
+tation and a decoder generates the predicted output sequence
+from this representation. This structure separates the repre-
+sentation of the input sequences from the generation of the
+output. This is especially beneficial when design parameters
+have to be encoded with the signal history, as in the variable
+design parameter scenario. Three encoder-decoder architecture
+families are investigated in this work, as illustrated in Fig. 4.
+In the intermediate fusion architecture, Fig. 4 (a), the three
+inputs in form of design parameters, TX lookback, and RX
+lookback are encoded by separate branches and fused at a
+shared latent layer. Design parameters p ∈RNp are encoded
+by dense layers into a parameter embedding zp ∈Rd, while
+TX and RX lookback sequences are each passed through
+encoder layers, chosen as either dense or LSTM depending on
+the variant, which results in sequence embeddings zTX, zRX ∈
+Rd. These three embeddings are concatenated and provided to
+a feature fusion layer, followed by the decoder layers that
+Decoder LSTM Layers
+Output Layer: Current RX Samples/UI
+Temporal Latent Bottleneck
+Transformer Decoder Layers
+Output Layer: Current RX Samples/UI
+TX/RX Concatenation
+Features:
+Design
+Parameter
+Causal TX 
+Samples/UIs
+Causal RX 
+Samples/UIs
+Dense 
+Enc. Layers
+Enc. Layers
+Dense or LSTM
+(Architecture-
+Dependent)
+Enc. Layers
+Dense or LSTM
+(Architecture-
+Dependent)
+Latent Concatenation & Feature Fusion Layer
+Decoder Layers Dense or LSTM 
+(Architecture-Dependent)
+Output Layer: Current RX Samples/UI
+Features:
+Design
+Parameter
+Causal TX 
+Samples/UIs
+Causal RX 
+Samples/UIs
+Temporal Context Broadcasting Layer
+(a)
+Encoder LSTM Layers
+(b)
+Features:
+Design
+Parameter
+Features:
+Design
+Parameter
+Causal TX 
+Samples/UIs
+Causal RX 
+Samples/UIs
+Features:
+Design
+Parameter
+Transformer Encoder Layers
+(c)
+Conv1D +
+Positional Enc.
+Dense 
+Enc. Layer
+Conv1D +
+Positional Enc.
+FiLM
+FiLM
+Fig. 4. Illustration of intermediate fusion architectures (a), early fusion LSTM
+architecture (b), and transformer architecture (c).
+produce the output sequence ˆy ∈RL. This leads to four main
+variants for the variable-parameter case, namely Dense-Dense,
+Dense-LSTM, LSTM-Dense, and LSTM-LSTM, where the
+notation refers to the encoder and decoder layer types, respec-
+tively. In the fixed design parameter experiments, the design-
+parameter branch is omitted. Therefore, Fig. 4 (a) is reduced
+
+
+6
+TABLE II
+FIXED CASE TEST RMSE (MV) AND R2 (%) FOR DIFFERENT TRAINING STRATEGIES, MODEL ARCHITECTURES AND INTERCONNECT SCENARIOS
+Strategy
+Model
+DDR3 DQ P2P (Averaged over 7 runs)
+DDR4 CK Daisy Chain
+TX only
+TX+RX (AR)
+TX only
+TX+RX (AR)
+RMSE
+R2
+RMSE
+R2
+RMSE
+R2
+RMSE
+R2
+Sample-based
+Dense-Dense
+16.5
+99.83
+13.2
+99.87
+8.3
+99.99
+29.3
+99.86
+Dense-LSTM
+16.7
+99.81
+12.8
+99.87
+9.4
+99.99
+26.3
+99.88
+LSTM-Dense
+13.0
+99.89
+13.2
+99.88
+14.1
+99.97
+23.2
+99.91
+LSTM-LSTM
+14.5
+99.85
+14.9
+99.87
+21.2
+99.24
+21.6
+99.92
+UI-based
+Dense-Dense
+13.1
+99.95
+36.6
+99.26
+16.8
+99.95
+8.4
+99.99
+Dense-LSTM
+15.8
+99.93
+52.9
+99.03
+18.5
+99.94
+9.8
+99.98
+LSTM-Dense
+11.1
+99.96
+32.9
+99.36
+16.2
+99.96
+2.9
+99.99
+LSTM-LSTM
+11.2
+99.96
+36.0
+99.57
+16.0
+99.96
+2.7
+99.99
+to a pure sequence encoder-decoder with the same four
+combinations. For additional investigation, BiLSTM layers are
+also considered in the form of Dense-BiLSTM and BiLSTM-
+BiLSTM for the variable design scenario. Because this work
+aims to analyze the maximum predictive accuracy for transient
+modeling, the LSTM was selected as the recurrent baseline
+over lighter variants such as the GRU or SRU.
+In the Early Fusion LSTM architecture, Fig. 4 (b), the
+design parameters p are injected into the temporal input
+sequence before any recurrent processing. A temporal con-
+text broadcasting layer repeats p across the time dimension
+and concatenates it with the sequences, which results in a
+parameter-conditioned input tensor that is processed by the
+LSTM encoder layers. The final encoder state is compressed
+into a temporal latent bottleneck, which is then utilized by
+the LSTM decoder layers to create the output sequence.
+Early fusion encourages the network to integrate parameter
+information at every time step of the encoder, in contrast to
+intermediate fusion where parameter and sequence features are
+processed individually and are then only merged later in the
+latent space.
+The Transformer architecture, Fig. 4 (c), replaces recurrent
+sequence processing with self-attention in the encoder and
+cross-attention in the decoder [26]. TX and RX sequences
+first pass through one-dimensional convolutional layers to
+compress the long input sequences into tokens to reduce the
+computational complexity of self-attention. Sinusoidal posi-
+tional encodings are then added to the tokens to inject absolute
+positional information [26]. The design parameters p are
+projected through dense layers to generate feature-wise linear
+modulation (FiLM) parameters [28]. The FiLM-conditioned
+encoder layers with self-attention process both TX and RX
+token sequences independently. TX and RX token sequences
+are concatenated along the token dimension after the encoder.
+The FiLM-conditioned decoder layers use cross-attention to
+process the concatenated TX+RX representations. Finally, a
+time-distributed linear head generates the output sequence ˆy.
+Prior to training, the design parameters p were normalized.
+All models utilized a hidden layer width of 256 neurons and
+were trained using the Adam optimizer [18] with a learning
+rate of 10−4, mean squared error (MSE) loss, a batch size
+of 128, and early stopping with a patience of 50 epochs.
+The fixed case used the full training set per epoch, while the
+variable case utilized 1000 batches per epoch for both training
+and validation with random design parameter and temporal
+window sampling within each batch.
+V. TRANSIENT MODELING WITH FIXED DESIGN
+PARAMETERS
+Initially, transient modeling with fixed design parameters
+was analyzed. In these cases, the interconnect structure is
+invariant, which eliminates the need for a conditioning design
+parameter vector p. Therefore, the models were trained only
+on historical TX sequences and, in the AR case, causal RX
+sequences to predict the subsequent RX output, as shown in
+Fig. 3.
+All experiments utilized a sampling resolution of ns = 64
+samples per UI. The optimal temporal lookback window
+WLB was different depending on the data representation and
+inference strategy. For the UI-based formulation, WLB,UI = 16
+UIs was selected for both TX-only and TX+RX cases because
+the UI-based processing removes the propagation delay. For
+the sample-based strategy, WLB,Sample,TX+RX = 200 samples
+was optimal as the state context that was given by the RX
+feedback can be utilized for prediction. The sample-based TX-
+only configuration required an extended WLB,Sample,TX-only =
+2000 samples to provide more detailed information on the
+propagation delay and extended channel memory without the
+causal RX context. To ensure maximum predictive accuracy
+for each configuration, these lookback values were analyzed
+with preliminary experiments and sensitivity analyses.
+The transient prediction accuracy for the fixed design
+parameter cases based on the two considered interconnect
+structures is summarized in Table II. This indicates that all
+evaluated model architectures achieve high prediction accuracy
+for all of the considered training strategies, as the R2-scores
+are above 99% and the root mean squared error (RMSE)
+values are relatively small. The overall variance in RMSE is
+moderate, and there is no setting where one model consistently
+outperforms the others for all of the considered scenarios. Very
+importantly, the Dense-Dense architecture achieves predictive
+accuracy that is comparable to hybrid and fully recurrent con-
+figurations such as Dense-LSTM, LSTM-Dense, and LSTM-
+LSTM models. This demonstrates that all of the considered
+architectures model the underlying signal behavior with high
+accuracy for both of the investigated interconnect structures.
+
+
+7
+Fig. 5. Transient response prediction examples for the DDR4 CK daisy chain
+interconnect.
+The predicted transient responses are compared to the
+ground-truth waveforms visually in Fig. 5 based on the
+representative DDR4-3200 CK daisy chain interconnect for
+the four considered model architectures and the different
+training configurations, including sample-based and UI-based
+strategies as well as TX-only and TX+RX inputs. All models
+closely follow the reference waveform during the entire time
+window and even in the zoomed regions highlighting fine
+waveform details, where only minor deviations between the
+predictions and the ground truth can be observed.
+To further evaluate the SI characteristics of the predicted
+transient responses, the corresponding eye diagrams are shown
+in Fig. 6 for the DDR4-3200 CK daisy chain interconnect. In
+agreement with the transient responses in Fig. 5, the predicted
+eye diagrams created by the different models closely match
+Fig. 6. Eye prediction examples for the DDR4 CK daisy chain interconnect.
+TABLE III
+DDR4-3200 CK INFERENCE TIMES ON THE TEST DATA (≈5,000 BITS)
+Configuration
+Dense-
+Dense
+Dense-
+LSTM
+LSTM-
+Dense
+LSTM-
+LSTM
+Sample-based TX only
+0.009 s
+0.023 s
+1.375 s
+1.383 s
+Sample-based TX+RX
+0.537 s
+3.357 s
+60.708 s
+62.850 s
+UI-based TX only
+0.004 s
+0.021 s
+0.295 s
+0.295 s
+UI-based TX+RX
+0.184 s
+2.871 s
+98.179 s
+100.871 s
+Hardware: Nvidia RTX 4080 Super, 64 GB DDR5 RAM
+the reference eye diagrams. It is visible that the eye diagram
+characteristics are very similar for all four model architectures
+and the different training strategies. This indicates that all
+trained models can predict the signal behavior and eye diagram
+of the interconnect. There are no differences between the fully
+connected Dense-Dense and the LSTM-based architectures.
+This leads to the overall conclusion that all model types
+achieve comparably high prediction accuracy for scenarios
+with fixed design parameters.
+The computational effect of these different model archi-
+tectures in terms of inference runtimes is summarized in
+Table III. Fully connected layers achieve the lowest inference
+times, while the addition of LSTM layers leads to signif-
+icantly higher computational cost, especially when used in
+the encoder. This indicates that the feedforward Dense-Dense
+models are more efficient for transient response prediction.
+The differences in inference runtime are due to the parallel
+sequence evaluation of dense networks, while LSTM-based
+models by design require sequential dependencies that slow
+inference. This effect becomes even stronger for the AR
+TX+RX recurrent implementations, because each time step is
+generated sequentially and then also fed back as input to the
+next step in a rolling forecast process, which further increases
+runtime.
+Overall, the recurrent LSTM-based architectures result in
+significantly higher computational complexity and increased
+training and inference time due to sequential processing and
+gating operations. For the fixed design parameter experiments
+in this work, this additional complexity is not justified by
+the observed accuracy, because the predictive performance
+is very similar for all evaluated model architectures. This
+general behavior is likely due to the fixed design param-
+eters of the interconnect, for which the dynamics can be
+learned as a quasi-static mapping from input to output. The
+feedforward Dense-Dense architecture in particular achieves
+performance comparable to the recurrent alternatives and does
+not require any sequential dependencies, which results in
+much faster training and inference. Based on the significantly
+lower architectural complexity as well as faster training and
+inference times, feedforward models are therefore the most
+computationally efficient approach for transient modeling in
+fixed design parameter spaces.
+VI. TRANSIENT MODELING WITH VARIABLE DESIGN
+PARAMETERS
+The transition from fixed design parameter scenarios to a
+generalized surrogate modeling approach with variable de-
+
+
+8
+TABLE IV
+VARIABLE CASE RMSE (MV) AND R2 (%) FOR DIFFERENT TRAINING STRATEGIES AND MODEL ARCHITECTURES BASED ON 100 RANDOM TEST
+CHANNELS (≈100,000 BITS)
+Model Architecture
+UI: TX only
+UI: TX+RX (AR)
+Sample: TX only
+Sample: TX+RX (AR)
+RMSE
+R2
+RMSE
+R2
+RMSE
+R2
+RMSE
+R2
+Dense-Dense
+84.3
+98.02
+92.3
+97.61
+142.1
+94.00
+1333.0
+-511.11
+Dense-LSTM
+54.0
+99.07
+62.8
+98.76
+74.6
+97.62
+157.1
+89.19
+LSTM-Dense
+91.8
+97.71
+110.6
+96.63
+138.6
+94.44
+378.6
+63.95
+LSTM-LSTM
+77.2
+98.31
+68.5
+98.60
+66.0
+97.74
+231.5
+77.70
+Dense-BiLSTM
+53.3
+99.11
+60.8
+98.91
+69.4
+97.88
+166.7
+79.30
+BiLSTM-BiLSTM
+60.6
+98.95
+57.4
+98.84
+68.6
+97.83
+219.7
+75.82
+Transformer
+61.5
+98.85
+53.8
+99.11
+48.6
+98.78
+177.6
+82.51
+Early Fusion LSTM
+43.7
+99.39
+54.7
+99.13
+31.0
+99.51
+166.8
+81.27
+sign parameters requires an architecture that can learn the
+dependencies between varying electromagnetic behavior and
+temporal signal dynamics. The 14-dimensional input design
+parameter vector p in Table I was added alongside the TX
+and RX sequences, which creates a high-dimensional space.
+The training behavior in terms of validation MSE loss is
+shown for the evaluated architectures and training strategies in
+Fig. 7. This demonstrates the differences in representational
+capacities of the models and shows that fully connected
+decoders result in the worst performance. Regardless of the
+complexity of the encoder, architectures with Dense decoders
+result in a higher loss in comparison to the other models
+and result in the highest prediction errors, while architec-
+tures that utilize recurrent or attention-based decoders achieve
+significantly lower validation losses. The losses also show a
+difference in architectural suitability among fusion strategies.
+Recurrent intermediate fusion architectures lead to improve-
+ments in comparison to the feedforward architectures, but the
+Early Fusion LSTM achieves the lowest losses throughout the
+observations. The early combination of design parameters and
+the temporal signal dynamics before any recurrent processing
+Fig. 7.
+Validation loss comparison for all models trained on sample- and
+UI-based data using both TX only and RX+TX input representations.
+allows the Early Fusion LSTM to learn parameter-dependent
+signal dynamics better compared to fusing the information
+later in the latent space. The gap in performance is most pro-
+nounced for the sample-based TX-only configuration because
+the models lack the context of previous receiver signals. There-
+fore, they need to rely on the learned internal representation of
+the given channel. The UI-based losses reduce the architectural
+differences in performance, but still the Early Fusion LSTM
+achieves the lowest errors.
+The transient prediction performance on the test dataset is
+summarized in Table IV and confirms the trends observed
+with respect to the loss behavior of Fig. 7. Models with fully
+connected decoders lead to the highest errors for all training
+regimes due to their inability to predict complex temporal
+sequences, while intermediate latent fusion with recurrent
+decoders, such as the LSTM-LSTM and Dense-BiLSTM,
+leads to clear improvements but stays suboptimal. Transformer
+architectures are performance-wise located in between the
+recurrent intermediate fusion and the most accurate Early
+Fusion LSTM architecture. The sample-based TX-only Early
+Fusion LSTM is the most accurate surrogate model overall
+with an RMSE of 31.0 mV and an R2 of 99.51% for transient
+prediction. This demonstrates that early parameter injection
+without relying on previous RX states results in the highest
+transient prediction accuracy, as error accumulation is not a
+concern in this case. In contrast, the AR TX+RX sample-
+based training strategy leads to instability due to exactly that
+sequential error accumulation. The fully connected Dense-
+Dense architecture is heavily struck by this error accumulation
+in combination with its inability to predict complex temporal
+output signals, which results in an R2 of -511.11%, but also
+the more complex models show subpar transient prediction
+accuracy. The UI-based segmentation stabilizes training and
+aligns each UI-based prediction, which makes the models more
+robust against error propagation. This is consistent with the
+loss behavior analysis. Still, the same structural limitations
+with slightly reduced margins between architectures can be
+observed, as feedforward decoders lag behind the recurrent
+decoders and the Early Fusion LSTM remains the superior
+architecture for achieving the highest accuracy for the UI-
+based approach as well.
+To also interpret the performance metrics from Table IV
+visually, the transient waveform predictions are analyzed for
+the different training strategies, which confirms the limitations
+
+
+9
+Fig. 8. Transient response prediction example using the TX+RX AR sample-
+based training strategy and intermediate fusion fully connected decoder
+architectures.
+of AR prediction and the overall superiority of the early fusion
+LSTM architecture for transient modeling in variable design
+scenarios.
+The failure of feedforward decoders in the sample-based
+TX+RX AR regime is also visible in Fig. 8. The accumulation
+of error causes the Dense-Dense architecture to oscillate
+wildly, which demonstrates its numerical instability. Similarly,
+the LSTM-Dense model completely fails to predict the signal
+dynamics accurately, with an attenuated representation of the
+waveform and moving-average characteristics. As shown in
+Fig. 9, this AR instability is not limited to feedforward
+decoders. Higher-capacity recurrent models provide reasonable
+transient response predictions for specific design parameter
+constellations, e.g., in Test Sample 1, but when exposed to
+a different parametric variation, e.g., in Test Sample 2, all
+evaluated models in the AR regime fail to make accurate
+predictions and suffer from phase drift and amplitude devi-
+ation. This confirms that AR and sequential receiver feedback
+are unreliable for variable design parameter scenarios in this
+Fig. 9. Transient response prediction examples using the TX+RX AR sample-
+based training strategy for intermediate fusion recurrent decoder, Transformer
+and Early Fusion LSTM architectures.
+Fig. 10. Transient response prediction examples using the TX-only sample-
+based training strategy.
+comparison. This occurs because variable design parameters
+impact the channel dynamics, and a minor prediction error
+may be sufficient to push the autoregressive feedback into
+an unseen area, which causes the AR rollout to progressively
+decouple from the ground-truth physical response.
+In comparison, the sample-based TX-only predictions illus-
+trated in Fig. 10 demonstrate the previously observed strong
+representational gap between the architectures. Without the
+crutch of AR feedback, models with dense decoders output
+averaged and staircase-like approximations that completely fail
+to produce the fine transient response details. This is due to the
+fully connected layers that attempt to map a static latent vector
+directly to a temporal output, which makes it difficult to predict
+the waveform details conditioned on the design parameters.
+On the other hand, the Early Fusion LSTM shows the most
+accurate transient predictions. In both test samples, the Early
+Fusion LSTM model tracks the ground truth almost perfectly,
+including fine transient details such as voltage overshoots and
+ringing effects shown in the zoomed regions. The Transformer
+and recurrent intermediate fusion architectures do not show the
+dense decoder staircase behavior, but they also fail to predict
+the temporal details and overshoot effects that only the Early
+Fusion LSTM model is able to predict accurately.
+Finally, the UI-based predictions for both the TX-only
+and TX+RX AR strategies, shown in Fig. 11 and Fig. 12,
+respectively, demonstrate more consistent performance for
+all architectures. As the models now predict localized UI
+segments rather than random sample-based sequences, the UI-
+based formulation acts as an alignment method that prevents
+the error accumulation observed for the sample-based AR
+models. However, as can be seen in the zoomed regions in
+both figures, the models show minor prediction inaccuracies
+when predicting the overshoot regions. The UI-based strategy
+is much more robust through the structural alignment of the
+
+
+10
+TABLE V
+VARIABLE CASE EYE DIAGRAM METRICS: EYE-HEIGHT (EH) [MV] AND EYE-WIDTH (EW) [PS] PREDICTION ACCURACY IN TERMS OF RMSE (MV) AND
+R2 (%) FOR DIFFERENT TRAINING STRATEGIES AND MODEL ARCHITECTURES BASED ON 100 RANDOM TEST CHANNELS (≈100,000 BITS)
+Model Architecture
+UI: TX only
+UI: TX+RX (AR)
+Sample: TX only
+Sample: TX+RX (AR)
+RMSE
+R2 (%)
+RMSE
+R2 (%)
+RMSE
+R2 (%)
+RMSE
+R2 (%)
+Eye-Height (EH) [mV]:
+Dense-Dense
+78.8
+95.45
+102.7
+92.28
+168.6
+87.12
+464.0
+-8.92
+Dense-LSTM
+53.3
+97.92
+60.2
+97.35
+98.0
+95.65
+132.5
+91.11
+LSTM-Dense
+75.9
+95.78
+126.3
+88.33
+157.1
+88.81
+459.7
+-6.92
+LSTM-LSTM
+67.8
+96.63
+78.1
+95.54
+79.1
+97.83
+204.1
+78.63
+Dense-BiLSTM
+48.0
+98.31
+54.5
+97.83
+80.2
+97.03
+195.9
+80.58
+BiLSTM-BiLSTM
+66.3
+96.78
+53.2
+97.93
+89.1
+96.41
+322.3
+47.44
+Transformer
+64.0
+97.00
+58.8
+97.47
+52.7
+98.74
+209.3
+77.83
+Early Fusion LSTM
+34.5
+99.13
+49.8
+98.19
+30.7
+99.57
+148.8
+88.79
+Eye-Width (EW) [ps]:
+Dense-Dense
+113.2
+83.11
+106.6
+84.74
+257.5
+88.82
+588.4
+40.37
+Dense-LSTM
+66.6
+94.16
+91.9
+88.74
+194.1
+93.65
+130.0
+97.07
+LSTM-Dense
+91.9
+88.87
+114.4
+82.56
+240.4
+90.25
+379.4
+75.25
+LSTM-LSTM
+109.9
+84.09
+88.0
+89.67
+113.0
+97.85
+214.8
+92.05
+Dense-BiLSTM
+68.9
+93.75
+52.9
+96.27
+201.0
+93.19
+186.9
+94.00
+BiLSTM-BiLSTM
+67.3
+94.04
+58.4
+95.46
+161.4
+95.61
+200.2
+93.05
+Transformer
+116.3
+82.19
+50.1
+96.65
+52.6
+99.53
+211.2
+92.32
+Early Fusion LSTM
+35.3
+98.35
+30.3
+98.78
+19.5
+99.94
+89.6
+98.62
+transient sequence. Overall, transient prediction performance
+is stabilized through the UI-based strategy, but at the same
+time this also prevents the models from reaching the maximum
+accuracy, which the Early Fusion LSTM achieves in the
+sample-based TX-only case.
+To evaluate the practical implications for SI analysis, the
+transient predictions are used to create eye diagrams, as
+illustrated in Fig. 13, including the corresponding statistical
+metrics for eye-height (EH) and eye-width (EW) summarized
+in Table V. The visual representation in Fig. 13 aligns with
+the prior observations with respect to the transient waveform
+prediction. In the sample-based TX-only regime, the Early
+Fusion LSTM overlays the ground truth very accurately,
+whereas feedforward decoder architectures show severe inner-
+eye closure and blocky approximations due to the transient
+staircase behavior. This visual accuracy is also validated by
+the EH/EW metrics in Table V, as the Early Fusion LSTM
+achieves the most accurate EH and EW metrics overall. In
+contrast, the instability of the sample-based AR (TX+RX)
+approach corrupts the eye metrics as expected, resulting in a
+Fig. 11. Transient response prediction example using the TX-only UI-based
+training strategy.
+negative EH R2 of -8.92% for the Dense-Dense model. How-
+ever, even higher-capacity models show significant EH/EW
+errors compared to the TX-only case, which confirms that
+RX feedback and AR are unsuitable to generate accurate eye
+diagrams. Finally, while the UI-based strategies successfully
+act as an alignment method to prevent complete eye closure
+and keep the R2 values positive for all models, they decrease
+overall prediction performance, which is reflected in the EH
+and EW metrics. Overall, these eye diagram metrics validate
+that sample-based TX-only sequence modeling combined with
+early parameter fusion provides the highest predictive accuracy
+for both transient modeling and eye diagram prediction in
+variable design parameter scenarios.
+Moreover, these results are particularly significant when
+compared to the direct regression approach of [14], which
+maps design parameters p to EH and EW using a fully con-
+nected neural network. Using the identical data distribution,
+that method results in an EW R2 of 95% at 165 ps RMSE and
+an EH R2 of 82% at 194 mV RMSE. This strong difference in
+performance confirms that seq2seq transient modeling results
+Fig. 12. Transient response prediction examples using the TX+RX AR UI-
+based training strategy.
+
+
+11
+Fig. 13. Eye prediction examples for the variable case with different model
+architectures and training strategies.
+in higher accuracy because it models the underlying temporal
+electromagnetic behavior of the high-speed link. In contrast
+to black-box parameter-to-metric surrogates, modeling the full
+transient response allows the network to learn the underlying
+dynamic signal behaviors, which results in significant accuracy
+gains and also provides transparency with respect to the exact
+waveform responsible for the predicted eye metrics.
+VII. CONCLUSION AND FUTURE WORK
+This paper presents sequence-to-sequence neural surrogate
+models for high-speed signal integrity analysis in fixed and
+variable design parameter spaces. The results demonstrate
+that the optimal surrogate architecture is determined by the
+dimensionality and variability of the design space. For fixed
+design parameter cases, feedforward architectures are suffi-
+cient as they deliver high predictive accuracy and maximize
+computational efficiency. However, modeling variable design
+spaces requires sequence-aware architectures to model the
+dynamic dependencies between the electromagnetic physics
+of the conditioning design parameters and the transient signal
+behavior. In this scenario, the non-autoregressive sample-based
+Early Fusion LSTM is the superior architecture. Injection of
+design parameters into the initial encoding stage combined
+with non-autoregressive training allows the model to avoid
+error accumulation seen in autoregressive modeling and results
+in superior accuracy in both transient waveform prediction,
+with 31.0 mV RMSE and 99.51% R2, as well as in eye-
+diagram metrics, where it achieves an eye-height prediction
+of 30.7 mV RMSE at an R2 of 99.57% and an eye-width
+prediction of 19.5 ps RMSE at an R2 of 99.94%.
+Future work will extend this sequence-to-sequence method-
+ology to more complex interconnect structures and effects.
+This includes the application to actively equalized high-speed
+links, such as SerDes channels utilizing FFE, CTLE, and
+DFE. Parallel research will focus on the optimization of
+computational efficiency of the recurrent non-autoregressive
+early fusion architectures to accelerate large-scale design space
+exploration for transient response modeling with variable
+design parameters. This will include further investigation of
+lightweight SRU/GRU recurrent variants in combination with
+optimization of structural hyperparameters, such as minimiz-
+ing hidden dimensions, layer depth, and the required TX
+lookback window, for even higher computational efficiency
+while preserving the strong transient prediction accuracy
+demonstrated in this work.
+REFERENCES
+[1] T. Nguyen, T. Lu, J. Sun, Q. Le, K. We, and J. Schut-Aine, “Transient
+Simulation for High-Speed Channels with Recurrent Neural Network,”
+in 2018 IEEE 27th Conference on Electrical Performance of Electronic
+Packaging and Systems (EPEPS), 2018, pp. 303–305.
+[2] T. Nguyen, T. Lu, K. Wu, and J. Schutt-Aine, “Fast Transient Sim-
+ulation of High-Speed Channels Using Recurrent Neural Network,”
+ArXiv:1902.02627, 2019.
+[3] C. H. Goay, N. S. Ahmad, and P. Goh, “Transient Simulations of High-
+Speed Channels Using CNN-LSTM With an Adaptive Successive Halv-
+ing Algorithm for Automated Hyperparameter Optimizations,” IEEE
+Access, vol. 9, pp. 127 644–127 663, 2021.
+[4] ——, “Temporal convolutional networks for transient simulation of
+high-speed channels,” Alexandria Engineering Journal, vol. 74, pp. 643–
+663, 2023.
+[5] X. Chu, J. Li, X. Li, J. Wang, and Y. Li, “Modeling for Nonlinear
+High-speed Links Based on Deep Learning Method,” in 2019 12th In-
+ternational Workshop on the Electromagnetic Compatibility of Integrated
+Circuits (EMC Compo), 2019, pp. 19–21.
+[6] X. Chu et al., “Fast Multiple Edge Response Method Based on the
+Design of Experiment and Machine Learning,” IEEE Microwave and
+Wireless Components Letters, vol. 31, no. 5, pp. 521–524, 2021.
+[7] Y. Luo et al., “Fast Response Prediction Method Based on Bidirectional
+Long Short-Term Memory for High-Speed Links,” IEEE Transactions
+on Microwave Theory and Techniques, vol. 71, no. 6, pp. 2347–2359,
+2023.
+[8] A. Faraji, M. Noohi, S. A. Sadrossadat, A. Mirvakili, W. Na, and F. Feng,
+“Batch-Normalized Deep Recurrent Neural Network for High-Speed
+Nonlinear Circuit Macromodeling,” IEEE Transactions on Microwave
+Theory and Techniques, vol. 70, no. 11, pp. 4857–4868, 2022.
+[9] H. Ma, J. Qiu, L. Zhang, D. Li, and E.-P. Li, “High-Speed Link Transient
+Simulation based on Simple Recurrent Unit Method,” in 2024 IEEE
+International Symposium on Electromagnetic Compatibility, Signal &
+Power Integrity (EMC+SIPI), 2024, pp. 7–10.
+[10] H. Ma, J. Qiu, G. Sheng, W. Chen, and E.-P. Li, “Deep Simple Recurrent
+Unit-Based Transient Modeling Method for High-Speed Circuits,” IEEE
+Transactions on Microwave Theory and Techniques, vol. 73, no. 2, pp.
+736–744, 2025.
+[11] J. Qiu, H. Ma, F. Zhang, Z. Sun, and E.-P. Li, “Transient Modeling
+of High-Speed Links Using Transfer Learning-Based Neural Network
+Initialization,” IEEE Transactions on Electromagnetic Compatibility,
+vol. 66, no. 6, pp. 2065–2073, 2024.
+[12] J. Qiu, H. Ma, F. Zhang, G. Sheng, and E.-P. Li, “Transfer Learning
+based High-Speed Link Transient Modeling Method,” in 2024 IEEE
+Joint International Symposium on Electromagnetic Compatibility, Signal
+& Power Integrity: EMC Japan / Asia-Pacific International Sympo-
+sium on Electromagnetic Compatibility (EMC Japan/APEMC Okinawa),
+2024, pp. 229–232.
+[13] Z. Li, X.-C. Li, Z.-M. Wu, Y. Zhu, and J.-F. Mao, “Surrogate Modeling
+of High-Speed Links Based on GNN and RNN for Signal Integrity
+Applications,” IEEE Transactions on Microwave Theory and Techniques,
+vol. 71, no. 9, pp. 3784–3796, 2023.
+[14] J. With¨oft, W. John, E. Ecik, J. Wastian, R. Br¨uning, and J. G¨otze, “A
+Machine Learning Modeling and Optimization Framework for Signal
+Integrity Design Support,” in 2025 Asia-Pacific International Symposium
+and Exhibition on Electromagnetic Compatibility (APEMC), 2025, pp.
+410–413.
+[15] Analog
+Devices,
+“LTspice
+XVII,”
+2016.
+[Online].
+Available:
+https://www.analog.com/en/design-center/design-tools-and-calculators/
+ltspice-simulator.html
+[16] Zuken, “eCADSTAR Version 2021.1,” 2021. [Online]. Available:
+https://www.ecadstar.com/en
+
+
+12
+[17] K. Hornik, M. Stinchcombe, and H. White, “Multilayer Feedforward
+Networks are Universal Approximators,” Neural Networks, vol. 2, no. 5,
+pp. 359–366, 1989.
+[18] D. P. Kingma and J. Ba, “Adam: A Method for Stochastic Optimization,”
+ArXiv:1412.6980, 2014.
+[19] I. Goodfellow, Y. Bengio, and A. Courville, Deep Learning. Cambridge,
+MA, USA: MIT Press, 2016.
+[20] J. L. Elman, “Finding structure in time,” Cognitive Science, vol. 14,
+no. 2, pp. 179–211, 1990.
+[21] Y. Bengio, P. Simard, and P. Frasconi, “Learning long-term dependen-
+cies with gradient descent is difficult,” IEEE Transactions on Neural
+Networks, vol. 5, no. 2, pp. 157–166, 1994.
+[22] S. Hochreiter and J. Schmidhuber, “Long Short-Term Memory,” Neural
+Computation, vol. 9, no. 8, pp. 1735–1780, 1997.
+[23] M. Schuster and K. Paliwal, “Bidirectional recurrent neural networks,”
+IEEE Transactions on Signal Processing, vol. 45, no. 11, pp. 2673–2681,
+1997.
+[24] J. Chung, C¸ . G¨ulc¸ehre, K. Cho, and Y. Bengio, “Empirical Evalu-
+ation of Gated Recurrent Neural Networks on Sequence Modeling,”
+ArXiv:1412.3555, 2014.
+[25] T. Lei, Y. Zhang, S. I. Wang, H. Dai, and Y. Artzi, “Simple Recurrent
+Units for Highly Parallelizable Recurrence,” in Proceedings of the 2018
+Conference on Empirical Methods in Natural Language Processing,
+2018, pp. 4470–4481.
+[26] A. Vaswani et al., “Attention is all you need,” in Proceedings of the 31st
+International Conference on Neural Information Processing Systems,
+2017, pp. 6000–6010.
+[27] I. Sutskever, O. Vinyals, and Q. V. Le, “Sequence to Sequence Learning
+with Neural Networks,” in Proceedings of the 28th International Confer-
+ence on Neural Information Processing Systems, 2014, pp. 3104–3112.
+[28] E. Perez, F. Strub, H. de Vries, V. Dumoulin, and A. Courville,
+“FiLM: Visual Reasoning with a General Conditioning Layer,” in 32nd
+Proceedings of the AAAI Conference on Artificial Intelligence, 2018, pp.
+3942–3951.
